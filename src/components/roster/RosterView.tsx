@@ -135,7 +135,7 @@ export function RosterView() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
             {/* Roster List Cards */}
-            <div className="space-y-2.5 lg:col-span-5">
+            <div className="min-w-0 space-y-2.5 lg:col-span-5">
               {signedMcs.map((mc) => {
                 const selected = mc.id === activeMc?.id;
                 const isTraining = busyMcIds.has(mc.id);
@@ -196,7 +196,7 @@ export function RosterView() {
             </div>
 
             {/* Selected MC Dossier */}
-            <div className="lg:col-span-7">
+            <div className="min-w-0 lg:col-span-7">
               {activeMc && (
                 <McDossier
                   state={state}

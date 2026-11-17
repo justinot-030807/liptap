@@ -133,7 +133,7 @@ export function StudioFloor({
       : 'Click a station to train MCs, or click any open tile to build';
 
   return (
-    <div className="rounded-md border border-border bg-card shadow-sm overflow-hidden">
+    <div className="min-w-0 rounded-md border border-border bg-card shadow-sm overflow-hidden">
       {/* Studio Room Wall Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/75 px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -155,7 +155,7 @@ export function StudioFloor({
       </div>
 
       {/* Scrollable Pixel Room Container for wider higher-tier studios on small phones */}
-      <div className="overflow-x-auto bg-background/90 p-3 sm:p-4">
+      <div className="w-full max-w-full overflow-x-auto bg-background/90 p-3 sm:p-4">
         <div
           className="relative mx-auto grid rounded border-2 border-border bg-background shadow-inner select-none"
           style={{

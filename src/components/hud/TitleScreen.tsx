@@ -221,7 +221,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
 
         {mode === 'new' ? (
           <div className="grid gap-5 lg:grid-cols-12">
-            <div className="space-y-4 lg:col-span-5">
+            <div className="min-w-0 space-y-4 lg:col-span-5">
               <Card>
                 <CardContent className="p-4 space-y-4">
                   <h2 className="font-[family-name:var(--font-game)] text-base font-bold text-foreground">
@@ -292,7 +292,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
               </Button>
             </div>
 
-            <div className="space-y-4 lg:col-span-7">
+            <div className="min-w-0 space-y-4 lg:col-span-7">
               <Card>
                 <CardContent className="p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
