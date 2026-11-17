@@ -1,0 +1,105 @@
+import type { BattleTactic, BeatDef, JudgeDef, TacticDef } from '@/types/game';
+
+/**
+ * Six FlipTop-style round tactics. Each tactic `beats` exactly two others and
+ * is beaten by exactly two (validated in src/data/__tests__/data.test.ts).
+ */
+export const TACTICS: Record<BattleTactic, TacticDef> = {
+  wordplay_scheme: {
+    id: 'wordplay_scheme',
+    name: 'Wordplay Scheme',
+    description: 'A multi-bar scheme of double meanings and multis that pays off at the end.',
+    primaryStat: 'bars',
+    secondaryStat: 'flow',
+    staminaCost: 14,
+    chokeModifier: 4,
+    hypeSwing: { min: 6, max: 18 },
+    beats: ['speed_flow', 'haymaker'],
+    favoredBy: ['lyricist', 'technical'],
+  },
+  personals: {
+    id: 'personals',
+    name: 'Personals',
+    description: 'Research-heavy angles on the opponent’s life, losses and lies.',
+    primaryStat: 'bars',
+    secondaryStat: 'presence',
+    staminaCost: 12,
+    chokeModifier: 2,
+    hypeSwing: { min: 8, max: 20 },
+    beats: ['wordplay_scheme', 'comedy_angle'],
+    favoredBy: ['aggro', 'lyricist'],
+  },
+  comedy_angle: {
+    id: 'comedy_angle',
+    name: 'Comedy Angle',
+    description: 'Make the whole venue laugh at the opponent. Timing over toughness.',
+    primaryStat: 'presence',
+    secondaryStat: 'freestyle',
+    staminaCost: 10,
+    chokeModifier: 1,
+    hypeSwing: { min: 10, max: 22 },
+    beats: ['haymaker', 'rebuttal_counter'],
+    favoredBy: ['comedy', 'freestyle'],
+  },
+  speed_flow: {
+    id: 'speed_flow',
+    name: 'Speed Flow',
+    description: 'Double-time cadence switches that bury the opponent in syllables.',
+    primaryStat: 'flow',
+    secondaryStat: 'delivery',
+    staminaCost: 18,
+    chokeModifier: 6,
+    hypeSwing: { min: 6, max: 16 },
+    beats: ['personals', 'comedy_angle'],
+    favoredBy: ['speed_flow', 'technical'],
+  },
+  rebuttal_counter: {
+    id: 'rebuttal_counter',
+    name: 'Rebuttal Counter',
+    description: 'Flip the opponent’s last round against them, live, off the top.',
+    primaryStat: 'freestyle',
+    secondaryStat: 'bars',
+    staminaCost: 12,
+    chokeModifier: 8,
+    hypeSwing: { min: 8, max: 24 },
+    beats: ['personals', 'wordplay_scheme'],
+    favoredBy: ['freestyle', 'comedy'],
+  },
+  haymaker: {
+    id: 'haymaker',
+    name: 'Haymaker',
+    description: 'All-in aggression: loud delivery and a closing punchline built to end careers.',
+    primaryStat: 'delivery',
+    secondaryStat: 'presence',
+    staminaCost: 16,
+    chokeModifier: 5,
+    hypeSwing: { min: 4, max: 28 },
+    beats: ['rebuttal_counter', 'speed_flow'],
+    favoredBy: ['aggro', 'speed_flow'],
+  },
+};
+
+export const TACTIC_LIST: TacticDef[] = Object.values(TACTICS);
+
+export const BEATS: BeatDef[] = [
+  { id: 'beat-acapella', name: 'Acapella (Walang Beat)', style: 'acapella', bpm: 0, producer: '—', suits: ['personals', 'rebuttal_counter', 'wordplay_scheme'] },
+  { id: 'beat-kanto-boom', name: 'Kanto Boom-Bap', style: 'boom_bap', bpm: 88, producer: 'DJ Tisoy Loops', suits: ['wordplay_scheme', 'haymaker'] },
+  { id: 'beat-sampaguita', name: 'Sampaguita Jazz', style: 'jazz_rap', bpm: 84, producer: 'Lolo Vinyl', suits: ['wordplay_scheme', 'comedy_angle'] },
+  { id: 'beat-jeepney-trap', name: 'Jeepney Trap', style: 'trap', bpm: 140, producer: 'Beatboy Balut', suits: ['speed_flow', 'haymaker'] },
+  { id: 'beat-baha', name: 'Baha sa EDSA', style: 'drill', bpm: 142, producer: 'Ka Bagsik', suits: ['speed_flow', 'personals'] },
+  { id: 'beat-barangay-fiesta', name: 'Barangay Fiesta Bounce', style: 'boom_bap', bpm: 94, producer: 'Tito Sampler', suits: ['comedy_angle', 'rebuttal_counter'] },
+  { id: 'beat-tondo-rain', name: 'Tondo Rain', style: 'boom_bap', bpm: 90, producer: 'Mix Master Mang Jun', suits: ['personals', 'haymaker'] },
+  { id: 'beat-cebu-sunset', name: 'Cebu Sunset Lo-Fi', style: 'jazz_rap', bpm: 80, producer: 'Bisdak Beats', suits: ['wordplay_scheme', 'rebuttal_counter'] },
+];
+
+/** Fictional judge panel pool. Engine picks 3 per battle. */
+export const JUDGES: JudgeDef[] = [
+  { id: 'judge-mang-pen', name: 'Mang Pen', persona: 'lyrical_purist', description: 'Old-school writer. Counts multis, ignores noise.', tacticWeights: { wordplay_scheme: 1.3, personals: 1.1, comedy_angle: 0.85 }, crowdInfluence: 0.1 },
+  { id: 'judge-ate-hype', name: 'Ate Hype', persona: 'crowd_pleaser', description: 'If the crowd jumps, she jumps.', tacticWeights: { comedy_angle: 1.2, haymaker: 1.2 }, crowdInfluence: 0.6 },
+  { id: 'judge-doc-flow', name: 'Doc Flow', persona: 'technician', description: 'Hears every off-beat syllable. Every one.', tacticWeights: { speed_flow: 1.3, wordplay_scheme: 1.1 }, crowdInfluence: 0.15 },
+  { id: 'judge-kuya-ogs', name: 'Kuya OG', persona: 'veteran', description: 'Battled at the first-ever kanto cypher. Respects consistency.', tacticWeights: { personals: 1.15, rebuttal_counter: 1.15 }, crowdInfluence: 0.3 },
+  { id: 'judge-tita-tawa', name: 'Tita Tawa', persona: 'comedian', description: 'Stand-up comic. Laughs are points.', tacticWeights: { comedy_angle: 1.35, rebuttal_counter: 1.1, speed_flow: 0.9 }, crowdInfluence: 0.4 },
+  { id: 'judge-sir-rebut', name: 'Sir Rebut', persona: 'veteran', description: 'Freestyle champion turned judge. Live flips win.', tacticWeights: { rebuttal_counter: 1.35, haymaker: 1.05 }, crowdInfluence: 0.25 },
+  { id: 'judge-dj-wild', name: 'DJ Wildcard', persona: 'wildcard', description: 'Nobody, including DJ Wildcard, knows the vote.', tacticWeights: {}, crowdInfluence: 0.5 },
+  { id: 'judge-prof-bars', name: 'Prof. Barra', persona: 'lyrical_purist', description: 'Literature teacher by day. Grades schemes like essays.', tacticWeights: { wordplay_scheme: 1.25, haymaker: 0.9 }, crowdInfluence: 0.05 },
+];
