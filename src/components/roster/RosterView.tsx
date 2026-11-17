@@ -1,0 +1,230 @@
+import { useMemo, useState } from 'react';
+import {
+  Users,
+  ShoppingBag,
+  UserPlus,
+  PlaySquare,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import { getMcById, getMcOverall, useGame } from '@/engine';
+import { audioEngine } from '@/audio';
+import { STUDIO_TIERS } from '@/data';
+import { McSprite } from '@/sprites';
+import { Badge, Button, Card, CardContent, Progress } from '@/components/ui';
+import { ARCHETYPE_LABELS, MOOD_META } from '@/components/ui/gameLabels';
+import { McDossier } from './McDossier';
+import { GearShopPanel } from './GearShopPanel';
+import { ScoutingPanel } from './ScoutingPanel';
+import { VideosPanel } from './VideosPanel';
+
+type RosterSubTab = 'roster' | 'gear' | 'scouting' | 'videos';
+
+export function RosterView() {
+  const state = useGame((s) => s.state);
+  const [subTab, setSubTab] = useState<RosterSubTab>('roster');
+  const [selectedMcId, setSelectedMcId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const signedMcs = useMemo(() => {
+    if (!state) return [];
+    return state.rosterOrder
+      .map((id) => getMcById(state, id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  }, [state]);
+
+  const activeMc = useMemo(() => {
+    if (signedMcs.length === 0) return null;
+    return signedMcs.find((m) => m.id === selectedMcId) ?? signedMcs[0]!;
+  }, [signedMcs, selectedMcId]);
+
+  const busyMcIds = useMemo(
+    () => new Set(state?.training.active.map((s) => s.mcId) ?? []),
+    [state?.training.active],
+  );
+
+  if (!state) return null;
+
+  const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
+  const freeAgentCount = Object.values(state.mcs).filter((m) => m.status === 'free_agent').length;
+  const videoCount = Object.keys(state.videos).length;
+
+  const showFeedback = (ok: boolean, message: string) => {
+    setFeedback({ ok, message });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-[family-name:var(--font-pixel)] text-lg sm:text-xl text-gold tracking-wide">
+            Roster, Gear &amp; Channel
+          </h1>
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            Manage signed MCs, equip FlipTop gear, scout free agents, and track YouTube battle revenue.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              {
+                id: 'roster',
+                label: `My Roster (${signedMcs.length}/${tierDef.maxRoster})`,
+                icon: Users,
+              },
+              { id: 'gear', label: 'Gear Shop', icon: ShoppingBag },
+              { id: 'scouting', label: `Scouting (${freeAgentCount})`, icon: UserPlus },
+              { id: 'videos', label: `Videos (${videoCount})`, icon: PlaySquare },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
+              variant={subTab === id ? 'primary' : 'outline'}
+              size="xs"
+              onClick={() => {
+                audioEngine.playSfx('click');
+                setSubTab(id);
+                setFeedback(null);
+              }}
+            >
+              <Icon />
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${
+            feedback.ok
+              ? 'border-teal/60 bg-teal/10 text-teal'
+              : 'border-crimson/60 bg-crimson/10 text-crimson'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+            {feedback.message}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {subTab === 'roster' && (
+        signedMcs.length === 0 ? (
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+              <Users className="h-8 w-8 text-muted-foreground/50" />
+              <p className="font-[family-name:var(--font-game)] text-base text-foreground">
+                No signed MCs on your roster
+              </p>
+              <Button variant="primary" size="sm" onClick={() => setSubTab('scouting')}>
+                <UserPlus />
+                Scout Free Agents
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+            {/* Roster List Cards */}
+            <div className="space-y-2.5 lg:col-span-5">
+              {signedMcs.map((mc) => {
+                const selected = mc.id === activeMc?.id;
+                const isTraining = busyMcIds.has(mc.id);
+                const ovr = getMcOverall(mc, state);
+                const moodMeta = MOOD_META[mc.mood];
+
+                return (
+                  <button
+                    key={mc.id}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSfx('click');
+                      setSelectedMcId(mc.id);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-gold bg-secondary shadow-sm'
+                        : 'border-border bg-card hover:border-gold/50 hover:bg-secondary/50'
+                    }`}
+                  >
+                    <div className="flex h-[72px] w-14 shrink-0 items-center justify-center rounded border border-border bg-background/80">
+                      <McSprite
+                        appearance={mc.appearance}
+                        anim={isTraining ? 'train' : 'idle'}
+                        scale={2}
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-[family-name:var(--font-game)] text-sm font-bold text-foreground">
+                          {mc.stageName}
+                        </span>
+                        <Badge variant="teal">OVR {ovr}</Badge>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <Badge variant="muted">{ARCHETYPE_LABELS[mc.archetype]}</Badge>
+                        <Badge variant={moodMeta.tone}>{moodMeta.label}</Badge>
+                        {isTraining && <Badge variant="teal">Training</Badge>}
+                        {mc.restWeeks > 0 && <Badge variant="warning">Resting</Badge>}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px] tabular-nums">
+                        <Progress
+                          value={mc.energy}
+                          max={mc.maxEnergy}
+                          tone={mc.energy < 25 ? 'crimson' : 'teal'}
+                          heightClass="h-1.5"
+                          className="flex-1"
+                        />
+                        <span className="text-muted-foreground">{mc.energy} EN</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected MC Dossier */}
+            <div className="lg:col-span-7">
+              {activeMc && (
+                <McDossier
+                  state={state}
+                  mc={activeMc}
+                  isTraining={busyMcIds.has(activeMc.id)}
+                  canRelease={signedMcs.length > 1}
+                  onActionFeedback={showFeedback}
+                  onGoToShop={() => setSubTab('gear')}
+                />
+              )}
+            </div>
+          </div>
+        )
+      )}
+
+      {subTab === 'gear' && (
+        <GearShopPanel
+          state={state}
+          selectedMcId={activeMc?.id ?? null}
+          onActionFeedback={showFeedback}
+        />
+      )}
+
+      {subTab === 'scouting' && (
+        <ScoutingPanel state={state} onActionFeedback={showFeedback} />
+      )}
+
+      {subTab === 'videos' && <VideosPanel state={state} />}
+    </div>
+  );
+}

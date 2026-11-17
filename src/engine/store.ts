@@ -1,0 +1,268 @@
+import { create } from 'zustand';
+import type { ActionResult, GameFeedEvent, GameStore } from '@/types/actions';
+import type { GameState } from '@/types/game';
+import {
+  advancePlayback,
+  chooseTactic,
+  finishBattle,
+  scheduleShowcase,
+  simulateBattle,
+  skipRound,
+  startBattle,
+} from './battle';
+import {
+  advanceSimulationTicks,
+  createNewGameState,
+  setClockSpeed,
+  toggleClockPause,
+} from './clock';
+import {
+  deleteSaveSlot,
+  exportSaveFile,
+  importSaveFile,
+  listSaveSlots,
+  loadFromSlot,
+  saveToSlot,
+} from './persistence';
+import {
+  buyGear,
+  equipGear,
+  releaseMc,
+  restMc,
+  signMc,
+  unequipGear,
+} from './roster';
+import {
+  buildStation,
+  fireStaff,
+  hireStaff,
+  moveStation,
+  sellStation,
+  upgradeStation,
+  upgradeStudioTier,
+} from './studio';
+import {
+  nextTournamentMatch,
+  registerTournament,
+  withdrawTournament,
+} from './tournament';
+import { cancelTraining, startTraining } from './training';
+import { cloneState, err, okVoid } from './utils';
+
+const MAX_FEED_BUFFER = 100;
+
+export const useGame = create<GameStore>()((set, get) => {
+  function runWithDraft<T>(
+    fn: (draft: GameState, feed: GameFeedEvent[]) => ActionResult<T>,
+  ): ActionResult<T> {
+    const current = get().state;
+    if (!current) {
+      return err('invalid_state', 'Walang active na laro. Mag-start muna ng New Game o Load.');
+    }
+    const draft = cloneState(current);
+    const feed: GameFeedEvent[] = [];
+    const result = fn(draft, feed);
+    if (result.ok) {
+      set((s) => {
+        const combined = [...s.feed, ...feed];
+        return {
+          state: draft,
+          feed:
+            combined.length > MAX_FEED_BUFFER
+              ? combined.slice(combined.length - MAX_FEED_BUFFER)
+              : combined,
+        };
+      });
+    }
+    return result;
+  }
+
+  function mutateDraft(
+    fn: (draft: GameState, feed: GameFeedEvent[]) => void,
+  ): void {
+    const current = get().state;
+    if (!current) return;
+    const draft = cloneState(current);
+    const feed: GameFeedEvent[] = [];
+    fn(draft, feed);
+    set((s) => {
+      const combined = [...s.feed, ...feed];
+      return {
+        state: draft,
+        feed:
+          combined.length > MAX_FEED_BUFFER
+            ? combined.slice(combined.length - MAX_FEED_BUFFER)
+            : combined,
+      };
+    });
+  }
+
+  return {
+    state: null,
+    feed: [],
+
+    drainFeed: () => {
+      const current = get().feed;
+      if (current.length > 0) {
+        set({ feed: [] });
+      }
+      return current;
+    },
+
+    actions: {
+      /* ---- lifecycle / clock ---- */
+      newGame: (opts) => {
+        const res = createNewGameState(opts);
+        if (!res.ok) return res;
+        set({ state: res.value, feed: [] });
+        return okVoid();
+      },
+
+      tick: (ticks = 1) => {
+        mutateDraft((draft, feed) => {
+          advanceSimulationTicks(draft, ticks, feed);
+        });
+      },
+
+      setSpeed: (speed) => {
+        mutateDraft((draft) => {
+          setClockSpeed(draft, speed);
+        });
+      },
+
+      togglePause: () => {
+        mutateDraft((draft) => {
+          toggleClockPause(draft);
+        });
+      },
+
+      /* ---- roster ---- */
+      signMc: (templateOrMcId) =>
+        runWithDraft((draft) => signMc(draft, templateOrMcId)),
+
+      releaseMc: (mcId) => runWithDraft((draft) => releaseMc(draft, mcId)),
+
+      restMc: (mcId) => runWithDraft((draft) => restMc(draft, mcId)),
+
+      equipGear: (mcId, ownedGearId) =>
+        runWithDraft((draft) => equipGear(draft, mcId, ownedGearId)),
+
+      unequipGear: (mcId, slot) =>
+        runWithDraft((draft) => unequipGear(draft, mcId, slot)),
+
+      buyGear: (gearDefId) =>
+        runWithDraft((draft) => buyGear(draft, gearDefId)),
+
+      /* ---- studio ---- */
+      buildStation: (type, position) =>
+        runWithDraft((draft) => buildStation(draft, type, position)),
+
+      upgradeStation: (stationId) =>
+        runWithDraft((draft) => upgradeStation(draft, stationId)),
+
+      moveStation: (stationId, position) =>
+        runWithDraft((draft) => moveStation(draft, stationId, position)),
+
+      sellStation: (stationId) =>
+        runWithDraft((draft) => sellStation(draft, stationId)),
+
+      upgradeStudioTier: () =>
+        runWithDraft((draft, feed) => upgradeStudioTier(draft, feed)),
+
+      hireStaff: (candidateIndex) =>
+        runWithDraft((draft) => hireStaff(draft, candidateIndex)),
+
+      fireStaff: (staffId) =>
+        runWithDraft((draft) => fireStaff(draft, staffId)),
+
+      /* ---- training ---- */
+      startTraining: (mcId, drillId, stationId) =>
+        runWithDraft((draft) => startTraining(draft, mcId, drillId, stationId)),
+
+      cancelTraining: (sessionId) =>
+        runWithDraft((draft) => cancelTraining(draft, sessionId)),
+
+      /* ---- battles ---- */
+      scheduleShowcase: (sideA, sideB, venueId, format) =>
+        runWithDraft((draft) =>
+          scheduleShowcase(draft, sideA, sideB, venueId, format),
+        ),
+
+      startBattle: (setup) =>
+        runWithDraft((draft) => startBattle(draft, setup)),
+
+      chooseTactic: (tactic) =>
+        runWithDraft((draft) => chooseTactic(draft, tactic)),
+
+      advancePlayback: (events = 1) => {
+        mutateDraft((draft) => {
+          advancePlayback(draft, events);
+        });
+      },
+
+      skipRound: () => {
+        mutateDraft((draft) => {
+          skipRound(draft);
+        });
+      },
+
+      finishBattle: () =>
+        runWithDraft((draft, feed) => finishBattle(draft, feed)),
+
+      simulateBattle: (setup) => simulateBattle(get().state, setup),
+
+      /* ---- tournaments ---- */
+      registerTournament: (defId, mcIds) =>
+        runWithDraft((draft) => registerTournament(draft, defId, mcIds)),
+
+      withdrawTournament: (instanceId) =>
+        runWithDraft((draft) => withdrawTournament(draft, instanceId)),
+
+      nextTournamentMatch: (instanceId) =>
+        runWithDraft((draft) => nextTournamentMatch(draft, instanceId)),
+
+      /* ---- notifications / settings ---- */
+      markNotificationRead: (id) => {
+        mutateDraft((draft) => {
+          const notif = draft.notifications.find((n) => n.id === id);
+          if (notif) notif.read = true;
+        });
+      },
+
+      clearNotifications: () => {
+        mutateDraft((draft) => {
+          draft.notifications = [];
+        });
+      },
+
+      updateSettings: (patch) => {
+        mutateDraft((draft) => {
+          draft.settings = { ...draft.settings, ...patch };
+        });
+      },
+
+      /* ---- persistence ---- */
+      save: (slot) => saveToSlot(get().state, slot),
+
+      load: (slot) => {
+        const res = loadFromSlot(slot);
+        if (!res.ok) return res;
+        set({ state: res.value, feed: [] });
+        return okVoid();
+      },
+
+      deleteSave: (slot) => deleteSaveSlot(slot),
+
+      listSaves: () => listSaveSlots(),
+
+      exportSave: () => exportSaveFile(get().state),
+
+      importSave: (file) => {
+        const res = importSaveFile(file);
+        if (!res.ok) return res;
+        set({ state: res.value, feed: [] });
+        return okVoid();
+      },
+    },
+  };
+});

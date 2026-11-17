@@ -1,0 +1,614 @@
+import {
+  BEATS,
+  JUDGES,
+  VENUES_BY_ID,
+  VIDEO_TITLE_TEMPLATES,
+} from '@/data';
+import { createRng, hashSeed } from '@/lib/rng';
+import type { ActionResult, GameFeedEvent } from '@/types/actions';
+import {
+  BATTLE_ROUNDS,
+  type BattleFormat,
+  type BattleResult,
+  type BattleSetup,
+  type BattleTactic,
+  type GameState,
+  type ID,
+  type MC,
+  type RoundNumber,
+  type ViralVideo,
+} from '@/types/game';
+import {
+  chooseAiTactic,
+  generateBattleRound,
+  scoreBattleRounds,
+  simulateBattlePure,
+} from './battleSim';
+import { handleTournamentMatchFinished } from './tournament';
+import {
+  applyCash,
+  awardMcXp,
+  checkUnlocks,
+  clamp,
+  commitRng,
+  err,
+  getStaffSkillSum,
+  getWeekIndex,
+  isMcInLiveBattle,
+  isMcInTraining,
+  nextId,
+  ok,
+  okVoid,
+  pushNotification,
+  takeRng,
+} from './utils';
+
+export function scheduleShowcase(
+  state: GameState,
+  sideA: ID[],
+  sideB: ID[],
+  venueId: ID,
+  format: BattleFormat,
+): ActionResult<BattleSetup> {
+  const expected = format === '1v1' ? 1 : 2;
+  if (sideA.length !== expected || sideB.length !== expected) {
+    return err(
+      'invalid_input',
+      `Kailangan ng ${expected} MC bawat panig para sa ${format}.`,
+    );
+  }
+
+  const allIds = [...sideA, ...sideB];
+  if (new Set(allIds).size !== allIds.length) {
+    return err('invalid_input', 'Hindi pwedeng maulit ang parehong MC sa matchup.');
+  }
+
+  const sideAMcs: MC[] = [];
+  for (const id of sideA) {
+    const mc = state.mcs[id];
+    if (!mc) return err('not_found', 'Hindi mahanap ang napiling MC sa Side A.');
+    if (mc.status !== 'signed') {
+      return err('invalid_state', `Hindi naka-sign sa label si ${mc.stageName}.`);
+    }
+    if (mc.restWeeks > 0) {
+      return err('busy', `Nagpapahinga pa si ${mc.stageName}.`);
+    }
+    if (isMcInTraining(state, id)) {
+      return err('busy', `Nag-eensayo pa si ${mc.stageName}.`);
+    }
+    if (isMcInLiveBattle(state, id)) {
+      return err('busy', `Nasa live battle pa si ${mc.stageName}.`);
+    }
+    sideAMcs.push(mc);
+  }
+
+  const sideBMcs: MC[] = [];
+  for (const id of sideB) {
+    const mc = state.mcs[id];
+    if (!mc) return err('not_found', 'Hindi mahanap ang kalaban sa Side B.');
+    if (mc.status === 'retired') {
+      return err('invalid_state', `Nagretiro na si ${mc.stageName}.`);
+    }
+    sideBMcs.push(mc);
+  }
+
+  const venue = VENUES_BY_ID[venueId];
+  if (!venue) {
+    return err('not_found', `Hindi mahanap ang venue ("${venueId}").`);
+  }
+  if (state.studio.labelFame < venue.unlockFame) {
+    return err(
+      'locked',
+      `Kailangan ng ${venue.unlockFame} Label Fame para ma-book ang ${venue.name}.`,
+    );
+  }
+  if (state.finances.cash < venue.bookingCost) {
+    return err(
+      'insufficient_funds',
+      `Kulang ang pondo para sa booking ng ${venue.name} (₱${venue.bookingCost.toLocaleString('en-PH')}).`,
+    );
+  }
+
+  const rng = takeRng(state);
+  const pickedJudges = rng.shuffle(JUDGES).slice(0, 3);
+  const beatmakerSkill = getStaffSkillSum(state, 'beatmaker');
+
+  // Beatmaker helps pick beats that suit Side A's known tactics
+  const preferredBeats = BEATS.filter((b) =>
+    sideAMcs.some((m) => m.knownTactics.some((t) => b.suits.includes(t))),
+  );
+  let pickedBeats = rng.shuffle(BEATS).slice(0, 3);
+  if (beatmakerSkill >= 3 && preferredBeats.length > 0 && rng.chance(0.7)) {
+    const fav = rng.pick(preferredBeats);
+    const others = rng.shuffle(BEATS.filter((b) => b.id !== fav.id)).slice(0, 2);
+    pickedBeats = [fav, ...others];
+  }
+
+  const battleId = nextId(state, 'btl');
+  const seed = hashSeed(`${state.rngSeed}:${battleId}:${state.clock.totalTicks}`);
+  commitRng(state, rng);
+
+  const displayNameA =
+    sideAMcs.length === 2
+      ? `${sideAMcs[0]!.stageName} & ${sideAMcs[1]!.stageName}`
+      : sideAMcs[0]!.stageName;
+  const displayNameB =
+    sideBMcs.length === 2
+      ? `${sideBMcs[0]!.stageName} & ${sideBMcs[1]!.stageName}`
+      : sideBMcs[0]!.stageName;
+
+  return ok({
+    id: battleId,
+    format,
+    venueId: venue.id,
+    date: { ...state.clock.date },
+    sides: {
+      A: {
+        side: 'A',
+        mcIds: [...sideA],
+        displayName: displayNameA,
+        isPlayer: true,
+      },
+      B: {
+        side: 'B',
+        mcIds: [...sideB],
+        displayName: displayNameB,
+        isPlayer: false,
+      },
+    },
+    isTitleMatch: false,
+    judgeIds: [pickedJudges[0]!.id, pickedJudges[1]!.id, pickedJudges[2]!.id],
+    beatIds: [pickedBeats[0]!.id, pickedBeats[1]!.id, pickedBeats[2]!.id],
+    seed,
+  });
+}
+
+export function startBattle(
+  state: GameState,
+  setup: BattleSetup,
+): ActionResult {
+  if (state.battles.live !== null) {
+    return err('busy', 'May kasalukuyang battle pang nagaganap!');
+  }
+
+  const venue = VENUES_BY_ID[setup.venueId];
+  if (!venue) {
+    return err('not_found', 'Hindi mahanap ang venue para sa battle.');
+  }
+
+  const expected = setup.format === '1v1' ? 1 : 2;
+  if (
+    setup.sides.A.mcIds.length !== expected ||
+    setup.sides.B.mcIds.length !== expected
+  ) {
+    return err('invalid_input', 'Hindi tugma ang bilang ng MCs sa format.');
+  }
+
+  if (!setup.tournamentInstanceId && venue.bookingCost > 0) {
+    if (state.finances.cash < venue.bookingCost) {
+      return err(
+        'insufficient_funds',
+        `Kulang ang pondo para sa booking ng ${venue.name}.`,
+      );
+    }
+    applyCash(
+      state,
+      'booking',
+      -venue.bookingCost,
+      `Venue booking: ${venue.name}`,
+    );
+  }
+
+  const stamina: Record<ID, number> = {};
+  for (const id of [...setup.sides.A.mcIds, ...setup.sides.B.mcIds]) {
+    const mc = state.mcs[id];
+    if (!mc) {
+      return err('not_found', `Hindi mahanap ang MC ("${id}") sa battle.`);
+    }
+    const ratio = mc.maxEnergy > 0 ? mc.energy / mc.maxEnergy : 1;
+    stamina[id] = Math.round(60 + ratio * 40);
+  }
+
+  const avgAppeal = (ids: ID[]) =>
+    ids.reduce((s, id) => s + (state.mcs[id]?.hidden.crowdAppeal ?? 50), 0) /
+    Math.max(1, ids.length);
+  const hypeManBonus = getStaffSkillSum(state, 'hype_man');
+  const startingHype = clamp(
+    Math.round(
+      (avgAppeal(setup.sides.A.mcIds) - avgAppeal(setup.sides.B.mcIds)) * 0.25 +
+        hypeManBonus,
+    ),
+    -30,
+    30,
+  );
+
+  state.battles.live = {
+    setup,
+    phase: 'choose_tactic',
+    currentRound: 1,
+    crowdHype: startingHype,
+    stamina,
+    pendingTactics: {},
+    rounds: [],
+    log: [],
+    playbackCursor: 0,
+  };
+
+  return okVoid();
+}
+
+export function chooseTactic(
+  state: GameState,
+  tactic: BattleTactic,
+): ActionResult {
+  const live = state.battles.live;
+  if (!live) {
+    return err('invalid_state', 'Walang active na battle ngayon.');
+  }
+  if (live.phase !== 'choose_tactic') {
+    return err('invalid_state', 'Hindi pa oras pumili ng tactic.');
+  }
+
+  const roundNum = live.currentRound;
+  const beatId = live.setup.beatIds[roundNum - 1] ?? BEATS[0]!.id;
+  const beat = BEATS.find((b) => b.id === beatId) ?? BEATS[0]!;
+
+  const rng = createRng(
+    hashSeed(`${live.setup.seed}:r${roundNum}:${tactic}`),
+  );
+
+  const sideBMcs = live.setup.sides.B.mcIds
+    .map((id) => state.mcs[id])
+    .filter((m): m is MC => Boolean(m));
+  const aiTactic = chooseAiTactic(sideBMcs, beat, roundNum, rng, state);
+
+  const usedBarIds = new Set<ID>();
+  for (const prev of live.rounds) {
+    for (const ev of prev.events) {
+      usedBarIds.add(ev.text);
+    }
+  }
+
+  const startSeq = live.log.length;
+  const gen = generateBattleRound({
+    state,
+    setup: live.setup,
+    roundNumber: roundNum,
+    beat,
+    tactics: { A: tactic, B: aiTactic },
+    staminaMap: live.stamina,
+    currentCrowdHype: live.crowdHype,
+    startSeq,
+    usedBarIds,
+    rng,
+  });
+
+  live.rounds.push(gen.round);
+  live.log.push(...gen.round.events);
+  live.crowdHype = gen.round.hypeAfter;
+  live.pendingTactics = { A: tactic, B: aiTactic };
+  live.phase = 'round_playing';
+
+  return okVoid();
+}
+
+export function advancePlayback(state: GameState, events = 1): void {
+  const live = state.battles.live;
+  if (!live || live.phase !== 'round_playing') return;
+
+  const step = Math.max(1, Math.floor(events));
+  live.playbackCursor = Math.min(live.log.length, live.playbackCursor + step);
+
+  if (live.playbackCursor >= live.log.length) {
+    if (live.currentRound < BATTLE_ROUNDS) {
+      live.currentRound = (live.currentRound + 1) as RoundNumber;
+      live.pendingTactics = {};
+      live.phase = 'choose_tactic';
+    } else {
+      live.phase = 'judging';
+    }
+  }
+}
+
+export function skipRound(state: GameState): void {
+  const live = state.battles.live;
+  if (!live) return;
+
+  if (live.phase === 'choose_tactic') {
+    const leadId = live.setup.sides.A.mcIds[0];
+    const leadMc = leadId ? state.mcs[leadId] : undefined;
+    const fallbackTactic = leadMc?.signatureTactic ?? 'haymaker';
+    chooseTactic(state, fallbackTactic);
+  }
+
+  if (live.phase === 'round_playing') {
+    live.playbackCursor = live.log.length;
+    if (live.currentRound < BATTLE_ROUNDS) {
+      live.currentRound = (live.currentRound + 1) as RoundNumber;
+      live.pendingTactics = {};
+      live.phase = 'choose_tactic';
+    } else {
+      live.phase = 'judging';
+    }
+  }
+}
+
+function createViralVideo(
+  state: GameState,
+  result: BattleResult,
+  feed: GameFeedEvent[],
+): ViralVideo {
+  const rng = takeRng(state);
+  const venue = VENUES_BY_ID[result.setup.venueId];
+  const videographerSkill = getStaffSkillSum(state, 'videographer');
+  const quality = Math.min(100, 40 + videographerSkill * 7);
+
+  const sideAIds = result.setup.sides.A.mcIds;
+  const sideBIds = result.setup.sides.B.mcIds;
+  const maxClout = Math.max(
+    ...[...sideAIds, ...sideBIds].map((id) => state.mcs[id]?.hidden.clout ?? 10),
+  );
+  const hasViralFace = [...sideAIds, ...sideBIds].some((id) =>
+    state.mcs[id]?.traits.includes('viral_face'),
+  );
+
+  const peakAbsHype = Math.abs(result.crowd.peakHype);
+  const punchlines = result.rounds.reduce(
+    (s, r) =>
+      s +
+      r.performances.A.punchlinesLanded +
+      r.performances.B.punchlinesLanded,
+    0,
+  );
+  const bodybagBonus = result.verdict.bodybag ? 12 : 6;
+  const viralScore = clamp(
+    Math.round(
+      20 +
+        peakAbsHype * 0.35 +
+        punchlines * 2 +
+        bodybagBonus +
+        (hasViralFace ? 14 : 0) +
+        videographerSkill * 3 +
+        Math.min(20, maxClout * 0.05),
+    ),
+    15,
+    100,
+  );
+
+  const baseViews = Math.round(
+    (1200 + maxClout * 45 + (venue?.capacity ?? 150) * 1.6) *
+      (0.7 + viralScore / 100) *
+      (1 + videographerSkill * 0.05) *
+      rng.float(0.85, 1.2),
+  );
+
+  const cpm = Math.round((35 + videographerSkill * 4) * (1 + state.studio.tier * 0.1));
+  const initialRevenue = Math.round((baseViews / 1000) * cpm);
+
+  const allEvents = result.rounds.flatMap((r) => r.events);
+  const bestHighlight =
+    allEvents.find((e) => e.kind === 'punchline') ??
+    allEvents.find((e) => e.kind === 'rebuttal') ??
+    allEvents.find((e) => e.kind === 'bar');
+
+  const eventTitle = venue?.name ?? 'LIPTAP Underground';
+  const titleTemplate = rng.pick(VIDEO_TITLE_TEMPLATES);
+  const title = titleTemplate
+    .replaceAll('{a}', result.setup.sides.A.displayName)
+    .replaceAll('{b}', result.setup.sides.B.displayName)
+    .replaceAll('{event}', eventTitle);
+
+  commitRng(state, rng);
+
+  const weekIndex = getWeekIndex(state.clock.date);
+  const video: ViralVideo = {
+    id: result.videoId,
+    battleId: result.id,
+    title,
+    uploadedOn: { ...state.clock.date },
+    uploadedWeekIndex: weekIndex,
+    views: baseViews,
+    likes: Math.round(baseViews * 0.05),
+    comments: Math.round(baseViews * 0.006),
+    weeklyViews: [baseViews],
+    cpm,
+    adRevenueTotal: initialRevenue,
+    viralScore,
+    decay: clamp(0.45 + viralScore * 0.0035, 0.45, 0.8),
+    status: viralScore >= 60 ? 'trending' : 'premiere',
+    highlightLine: bestHighlight?.text ?? `${result.verdict.callout}`,
+    productionQuality: quality,
+  };
+
+  state.videos[video.id] = video;
+  state.lifetime.totalViews += baseViews;
+  for (const id of [...sideAIds, ...sideBIds]) {
+    const mc = state.mcs[id];
+    if (mc) {
+      mc.record.totalViews += baseViews;
+    }
+  }
+
+  if (initialRevenue > 0) {
+    applyCash(
+      state,
+      'ad_revenue',
+      initialRevenue,
+      `Video premiere: ${video.title}`,
+      feed,
+    );
+  }
+
+  if (viralScore >= 65) {
+    feed.push({ type: 'video_viral', videoId: video.id, views: video.views });
+    pushNotification(
+      state,
+      'viral',
+      'Trending sa YouTube!',
+      `"${video.title}" pumalo agad ng ${baseViews.toLocaleString('en-PH')} views!`,
+      video.id,
+    );
+  }
+
+  return video;
+}
+
+export function finishBattle(
+  state: GameState,
+  feed: GameFeedEvent[],
+): ActionResult<BattleResult> {
+  const live = state.battles.live;
+  if (!live) {
+    return err('invalid_state', 'Walang active na battle na tatapusin.');
+  }
+  if (live.rounds.length < BATTLE_ROUNDS) {
+    return err(
+      'invalid_state',
+      'Hindi pa tapos ang tatlong rounds ng battle.',
+    );
+  }
+
+  const rng = createRng(hashSeed(`${live.setup.seed}:judging`));
+  const scored = scoreBattleRounds(live.setup, live.rounds, rng);
+  const venue = VENUES_BY_ID[live.setup.venueId];
+  const tier = venue?.tier ?? 1;
+  const managerSkill = getStaffSkillSum(state, 'manager');
+  const managerMult = 1 + managerSkill * 0.04;
+
+  const playerSide: 'A' | 'B' = live.setup.sides.A.isPlayer ? 'A' : 'B';
+  const playerWon = scored.verdict.winner === playerSide;
+
+  let purse = 0;
+  if (!live.setup.tournamentInstanceId && venue) {
+    const cloutSum = [...live.setup.sides.A.mcIds, ...live.setup.sides.B.mcIds].reduce(
+      (s, id) => s + (state.mcs[id]?.hidden.clout ?? 10),
+      0,
+    );
+    const occupancy = clamp(0.35 + cloutSum / 600 + Math.abs(scored.crowd.peakHype) / 250, 0.35, 1.0);
+    const ticketShare = Math.round(venue.capacity * occupancy * venue.ticketPrice * 0.25);
+    const rawPurse = (venue.basePurse + ticketShare) * managerMult;
+    purse = Math.round(playerWon ? rawPurse : rawPurse * 0.35);
+  } else if (venue) {
+    // Tournament matches give a small appearance ticket share; main prize comes from bracket finish
+    purse = Math.round((venue.basePurse * 0.4) * managerMult * (playerWon ? 1 : 0.4));
+  }
+
+  const xpByMc: Record<ID, number> = {};
+  const cloutByMc: Record<ID, number> = {};
+  const labelFameGain = playerWon
+    ? tier * 5 + (scored.verdict.bodybag ? 5 : 2)
+    : Math.max(1, tier);
+
+  const applySideUpdate = (side: 'A' | 'B') => {
+    const won = scored.verdict.winner === side;
+    for (const id of live.setup.sides[side].mcIds) {
+      const mc = state.mcs[id];
+      if (!mc) continue;
+
+      const xp = won ? 32 + tier * 6 : 16 + tier * 2;
+      const cloutGain = won
+        ? tier * 6 + (scored.verdict.bodybag ? 6 : 2)
+        : Math.max(1, tier);
+
+      xpByMc[id] = xp;
+      cloutByMc[id] = cloutGain;
+
+      mc.record.battlesPlayed += 1;
+      if (won) {
+        mc.record.wins += 1;
+        mc.record.currentStreak += 1;
+        mc.record.bestStreak = Math.max(mc.record.bestStreak, mc.record.currentStreak);
+        if (scored.verdict.bodybag) {
+          mc.record.koWins += 1;
+        }
+        mc.mood = 'fired_up';
+      } else {
+        mc.record.losses += 1;
+        mc.record.currentStreak = 0;
+        mc.mood = scored.verdict.bodybag ? 'tilted' : 'steady';
+      }
+
+      mc.hidden.clout += cloutGain;
+      mc.energy = Math.max(0, mc.energy - 20);
+      if (mc.energy <= 15 && !won) {
+        mc.mood = 'tired';
+      }
+
+      if (mc.status === 'signed') {
+        awardMcXp(state, mc, xp, feed);
+      }
+    }
+  };
+
+  applySideUpdate('A');
+  applySideUpdate('B');
+
+  state.studio.labelFame += labelFameGain;
+  state.lifetime.battlesHosted += 1;
+  if (playerWon) {
+    state.lifetime.battlesWon += 1;
+    if (scored.verdict.bodybag) {
+      state.lifetime.bodybags += 1;
+    }
+  }
+
+  if (purse > 0) {
+    applyCash(
+      state,
+      'purse',
+      purse,
+      `Battle purse: ${live.setup.sides.A.displayName} vs ${live.setup.sides.B.displayName}`,
+      feed,
+    );
+  }
+
+  const resultId = nextId(state, 'res');
+  const videoId = nextId(state, 'vid');
+
+  const result: BattleResult = {
+    id: resultId,
+    setup: live.setup,
+    rounds: live.rounds,
+    judges: scored.judges,
+    crowd: scored.crowd,
+    verdict: scored.verdict,
+    rewards: {
+      purse,
+      xpByMc,
+      cloutByMc,
+      labelFame: labelFameGain,
+    },
+    videoId,
+  };
+
+  state.battles.results[result.id] = result;
+  state.battles.history.unshift(result.id);
+  state.battles.live = null;
+
+  createViralVideo(state, result, feed);
+
+  pushNotification(
+    state,
+    'battle',
+    scored.verdict.callout,
+    `${live.setup.sides.A.displayName} vs ${live.setup.sides.B.displayName} sa ${venue?.name ?? 'Stage'} (+₱${purse.toLocaleString('en-PH')}, +${labelFameGain} Fame).`,
+    result.id,
+  );
+
+  feed.push({ type: 'battle_finished', result });
+
+  if (result.setup.tournamentInstanceId && result.setup.matchId) {
+    handleTournamentMatchFinished(state, result, feed);
+  }
+
+  checkUnlocks(state, feed);
+
+  return ok(result);
+}
+
+export function simulateBattle(
+  state: GameState | null,
+  setup: BattleSetup,
+): BattleResult {
+  return simulateBattlePure(state ?? undefined, setup);
+}
