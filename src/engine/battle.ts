@@ -24,6 +24,12 @@ import {
   scoreBattleRounds,
   simulateBattlePure,
 } from './battleSim';
+import {
+  getShowcaseGrudge,
+  GRUDGE_PURSE_MULTIPLIER,
+  GRUDGE_VIEWS_MULTIPLIER,
+  recordBattleRivalries,
+} from './rivalry';
 import { handleTournamentMatchFinished } from './tournament';
 import {
   applyCash,
@@ -136,6 +142,7 @@ export function scheduleShowcase(
     sideBMcs.length === 2
       ? `${sideBMcs[0]!.stageName} & ${sideBMcs[1]!.stageName}`
       : sideBMcs[0]!.stageName;
+  const grudge = getShowcaseGrudge(state, sideA, sideB);
 
   return ok({
     id: battleId,
@@ -157,10 +164,19 @@ export function scheduleShowcase(
       },
     },
     isTitleMatch: false,
+    ...(grudge ? { grudge } : {}),
     judgeIds: [pickedJudges[0]!.id, pickedJudges[1]!.id, pickedJudges[2]!.id],
     beatIds: [pickedBeats[0]!.id, pickedBeats[1]!.id, pickedBeats[2]!.id],
     seed,
   });
+}
+
+export function startGrudgeMatch(state: GameState, mcId: ID, rivalId: ID, venueId: ID): ActionResult {
+  if (!getShowcaseGrudge(state, [mcId], [rivalId])) {
+    return err('invalid_state', 'Hindi pa sapat ang init para sa Grudge Match.');
+  }
+  const booking = scheduleShowcase(state, [mcId], [rivalId], venueId, '1v1');
+  return booking.ok ? startBattle(state, booking.value) : booking;
 }
 
 export function startBattle(
@@ -214,17 +230,23 @@ export function startBattle(
     ids.reduce((s, id) => s + (state.mcs[id]?.hidden.crowdAppeal ?? 50), 0) /
     Math.max(1, ids.length);
   const hypeManBonus = getStaffSkillSum(state, 'hype_man');
+  const grudge = setup.sides.A.isPlayer && !setup.sides.B.isPlayer && !setup.tournamentInstanceId
+    ? getShowcaseGrudge(state, setup.sides.A.mcIds, setup.sides.B.mcIds)
+    : undefined;
+  const liveSetup = { ...setup };
+  if (grudge) liveSetup.grudge = grudge;
+  else delete liveSetup.grudge;
   const startingHype = clamp(
     Math.round(
       (avgAppeal(setup.sides.A.mcIds) - avgAppeal(setup.sides.B.mcIds)) * 0.25 +
-        hypeManBonus,
+        hypeManBonus + (grudge?.crowdBias ?? 0),
     ),
     -30,
     30,
   );
 
   state.battles.live = {
-    setup,
+    setup: liveSetup,
     phase: 'choose_tactic',
     currentRound: 1,
     crowdHype: startingHype,
@@ -380,7 +402,8 @@ function createViralVideo(
     (1200 + maxClout * 45 + (venue?.capacity ?? 150) * 1.6) *
       (0.7 + viralScore / 100) *
       (1 + videographerSkill * 0.05) *
-      rng.float(0.85, 1.2),
+      rng.float(0.85, 1.2) *
+      (result.setup.grudge ? GRUDGE_VIEWS_MULTIPLIER : 1),
   );
 
   const cpm = Math.round((35 + videographerSkill * 4) * (1 + state.studio.tier * 0.1));
@@ -487,7 +510,8 @@ export function finishBattle(
     );
     const occupancy = clamp(0.35 + cloutSum / 600 + Math.abs(scored.crowd.peakHype) / 250, 0.35, 1.0);
     const ticketShare = Math.round(venue.capacity * occupancy * venue.ticketPrice * 0.25);
-    const rawPurse = (venue.basePurse + ticketShare) * managerMult;
+    const grudgeMultiplier = live.setup.grudge ? GRUDGE_PURSE_MULTIPLIER : 1;
+    const rawPurse = (venue.basePurse + ticketShare) * managerMult * grudgeMultiplier;
     purse = Math.round(playerWon ? rawPurse : rawPurse * 0.35);
   } else if (venue) {
     // Tournament matches give a small appearance ticket share; main prize comes from bracket finish
@@ -558,7 +582,7 @@ export function finishBattle(
       state,
       'purse',
       purse,
-      `Battle purse: ${live.setup.sides.A.displayName} vs ${live.setup.sides.B.displayName}`,
+      `${live.setup.grudge ? 'Grudge Match' : 'Battle'} purse: ${live.setup.sides.A.displayName} vs ${live.setup.sides.B.displayName}`,
       feed,
     );
   }
@@ -585,6 +609,7 @@ export function finishBattle(
   state.battles.results[result.id] = result;
   state.battles.history.unshift(result.id);
   state.battles.live = null;
+  recordBattleRivalries(state, result);
 
   createViralVideo(state, result, feed);
 

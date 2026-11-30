@@ -19,11 +19,15 @@ import {
   type NewGameOptions,
 } from '@/types/game';
 import { saveToSlot } from './persistence';
+import { processWeeklyContracts } from './contracts';
+import { processWeeklyEvent } from './events';
+import { refreshRankings } from './rankings';
 import {
   openTournamentsForCurrentWeek,
   seedYearlyTournaments,
 } from './tournament';
 import { completeTrainingSession } from './training';
+import { createWorldState } from './world';
 import {
   addWeeks,
   applyCash,
@@ -166,6 +170,7 @@ export function createNewGameState(
       history: [],
     },
     videos: {},
+    world: createWorldState(seed, 0),
     tournaments: {
       instances: {},
       registrations: {},
@@ -205,6 +210,7 @@ export function createNewGameState(
   };
 
   seedYearlyTournaments(state);
+  refreshRankings(state);
 
   pushNotification(
     state,
@@ -307,10 +313,13 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
 
     processWeeklyRestAndMood(state);
     processWeeklyPayroll(state, feed);
+    processWeeklyContracts(state);
     processWeeklyVideos(state, weekIndex, feed);
     openTournamentsForCurrentWeek(state, feed);
     maybeSpawnScoutingEvent(state);
     checkUnlocks(state, feed);
+    processWeeklyEvent(state);
+    refreshRankings(state);
 
     if (
       state.settings.autosave &&

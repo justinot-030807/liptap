@@ -9,6 +9,7 @@ import {
   TrendingUp,
   TrendingDown,
   Lock,
+  ListOrdered,
 } from 'lucide-react';
 import { useGame, getMcById } from '@/engine';
 import { COMBOS, DRILLS_BY_ID, TOURNAMENTS, TRAITS } from '@/data';
@@ -16,8 +17,9 @@ import { formatPeso, formatViews } from '@/lib/utils';
 import { TrophySprite } from '@/sprites';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Badge, Button } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
+import { RankingsBoard } from './RankingsBoard';
 
-type LogSubTab = 'overview' | 'ledger' | 'combos' | 'calendar';
+type LogSubTab = 'overview' | 'ledger' | 'combos' | 'calendar' | 'rankings';
 
 export function CareerLogView() {
   const state = useGame((s) => s.state);
@@ -37,7 +39,7 @@ export function CareerLogView() {
             Almanac &amp; Finances
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            Label records, peso ledger, discovered Kairosoft combos, and calendar schedule.
+            Label records, league rankings, finances, and the event calendar.
           </p>
         </div>
 
@@ -48,12 +50,15 @@ export function CareerLogView() {
               { id: 'ledger', label: 'Peso Ledger', icon: Coins },
               { id: 'combos', label: `Combo Book (${discoveredSet.size}/${COMBOS.length})`, icon: BookOpen },
               { id: 'calendar', label: 'Calendar', icon: Calendar },
+              { id: 'rankings', label: 'Rankings', icon: ListOrdered },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
               variant={subTab === id ? 'primary' : 'outline'}
               size="xs"
+              className="md:min-h-11"
+              aria-pressed={subTab === id}
               onClick={() => setSubTab(id)}
             >
               <Icon />
@@ -62,6 +67,8 @@ export function CareerLogView() {
           ))}
         </div>
       </div>
+
+      {subTab === 'rankings' && <RankingsBoard state={state} />}
 
       {subTab === 'overview' && (
         <div className="space-y-4">

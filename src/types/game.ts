@@ -29,7 +29,7 @@ export type Peso = number;
 /** ISO-8601 timestamp string (real-world clock, used for save metadata). */
 export type ISODateString = string;
 
-export const SAVE_VERSION = 1 as const;
+export const SAVE_VERSION = 2 as const;
 export const STAT_CAP = 100 as const;
 export const STAT_MIN = 1 as const;
 export const TICKS_PER_WEEK = 24 as const;
@@ -180,6 +180,16 @@ export interface CareerRecord {
 
 export type Mood = 'fired_up' | 'confident' | 'steady' | 'tired' | 'tilted' | 'slump';
 
+export const PERSONALITIES = ['humble', 'cocky', 'moody', 'hustler', 'veteran'] as const;
+export type Personality = (typeof PERSONALITIES)[number];
+
+export interface Rivalry {
+  /** This MC's heat toward the other MC (0–100). */
+  heat: number;
+  lastResultId?: ID;
+  calledOut?: boolean;
+}
+
 export type MCStatus = 'signed' | 'free_agent' | 'rival' | 'retired';
 
 /* ---------- Appearance (procedural pixel layers; consumed by src/sprites) -- */
@@ -322,6 +332,8 @@ export interface Contract {
   lengthWeeks: number;
   /** Share of battle purses & ad revenue the MC keeps (0..1). */
   revenueShare: number;
+  /** A raise can be requested once during the current deal. */
+  raiseRequested?: boolean;
 }
 
 export interface MC {
@@ -346,6 +358,8 @@ export interface MC {
   energy: number;
   maxEnergy: number;
   mood: Mood;
+  personality: Personality;
+  rivalries: Record<ID, Rivalry>;
   xp: number;
   level: number;
 
@@ -368,7 +382,7 @@ export interface MC {
 /** Starter-data shape for the MC pool. Runtime MCs are created from these. */
 export type MCTemplate = Omit<
   MC,
-  'record' | 'energy' | 'mood' | 'xp' | 'equippedGear' | 'status' | 'contract' | 'restWeeks' | 'rivalIds'
+  'record' | 'energy' | 'mood' | 'personality' | 'rivalries' | 'xp' | 'equippedGear' | 'status' | 'contract' | 'restWeeks' | 'rivalIds'
 > & {
   /** Asking weekly salary when signing. */
   askingSalary: Peso;
@@ -795,6 +809,14 @@ export interface BattleSetup {
   tournamentInstanceId?: ID;
   matchId?: ID;
   isTitleMatch: boolean;
+  grudge?: {
+    mcId: ID;
+    rivalId: ID;
+    heat: number;
+    crowdBias: number;
+    previousWinner?: Side;
+    previousSplit?: JudgeVoteSplit;
+  };
   judgeIds: [ID, ID, ID];
   beatIds: [ID, ID, ID];
   /** Deterministic RNG seed so a battle replays identically. */
@@ -985,6 +1007,7 @@ export interface Trophy {
 /* ========================================================================== */
 
 export type LedgerKind =
+  | 'weekly_event'
   | 'training'
   | 'salary'
   | 'staff_salary'
@@ -1092,6 +1115,28 @@ export interface SaveMeta {
   managerName: string;
 }
 
+export interface WeeklyEvent {
+  id: ID;
+  definitionId: ID;
+  week: number;
+  mcId?: ID;
+  rivalId?: ID;
+}
+
+export interface RankingEntry {
+  mcId: ID;
+  rating: number;
+  rank: number;
+  previousRank?: number;
+}
+
+export interface WorldState {
+  nextEventWeek: number;
+  pendingEvent: WeeklyEvent | null;
+  recentEventIds: ID[];
+  rankings: { week: number; entries: RankingEntry[] };
+}
+
 /**
  * The whole game. Everything is JSON-serialisable. Entity collections are
  * id-keyed records for O(1) lookup; ordering lists live alongside them.
@@ -1121,6 +1166,7 @@ export interface GameState {
   };
 
   videos: Record<ID, ViralVideo>;
+  world: WorldState;
 
   tournaments: {
     instances: Record<ID, TournamentInstance>;

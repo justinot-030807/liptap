@@ -26,6 +26,7 @@ import {
   type Trophy,
 } from '@/types/game';
 import { simulateBattlePure } from './battleSim';
+import { personalityFor } from './personality';
 import { getEffectiveHidden, getMcOverall, getNextPlayerMatch } from './selectors';
 import {
   addWeeks,
@@ -73,14 +74,16 @@ function generateContenderMc(state: GameState, targetLevel: number, index: numbe
   const stageName = `${rng.pick(prefixes)} ${rng.pick(suffixes)} ${index}`;
   const baseStat = Math.min(82, 28 + targetLevel * 5);
   const id = nextId(state, 'mc-ai');
+  const archetype = rng.pick(ARCHETYPES);
+  const age = rng.int(19, 30);
 
   const mc: MC = {
     id,
     name: `${stageName} Cruz`,
     stageName,
     hometown: templateBase.hometown,
-    archetype: rng.pick(ARCHETYPES),
-    age: rng.int(19, 30),
+    archetype,
+    age,
     bio: 'Local underground tournament contender hungry for a bracket upset.',
     appearance: {
       ...templateBase.appearance,
@@ -120,6 +123,8 @@ function generateContenderMc(state: GameState, targetLevel: number, index: numbe
     energy: 100,
     maxEnergy: 100,
     mood: 'steady',
+    personality: personalityFor(id, age),
+    rivalries: {},
     xp: 0,
     level: targetLevel,
     equippedGear: {},

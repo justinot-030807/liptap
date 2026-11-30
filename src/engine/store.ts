@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ActionResult, GameFeedEvent, GameStore } from '@/types/actions';
+import type { ActionResult, GameActions, GameFeedEvent, GameStore } from '@/types/actions';
 import type { GameState } from '@/types/game';
 import {
   advancePlayback,
@@ -9,6 +9,7 @@ import {
   simulateBattle,
   skipRound,
   startBattle,
+  startGrudgeMatch,
 } from './battle';
 import {
   advanceSimulationTicks,
@@ -16,6 +17,8 @@ import {
   setClockSpeed,
   toggleClockPause,
 } from './clock';
+import { renewContract, type RenewalChoice } from './contracts';
+import { resolveWeeklyEvent, type EventOutcome } from './events';
 import {
   deleteSaveSlot,
   exportSaveFile,
@@ -51,7 +54,13 @@ import { cloneState, err, okVoid } from './utils';
 
 const MAX_FEED_BUFFER = 100;
 
-export const useGame = create<GameStore>()((set, get) => {
+type WorldActions = {
+  resolveWeeklyEvent(eventId: string, choiceIndex: number): ActionResult<EventOutcome>;
+  renewContract(mcId: string, choice: RenewalChoice): ActionResult;
+  startGrudgeMatch(mcId: string, rivalId: string, venueId: string): ActionResult;
+};
+
+export const useGame = create<GameStore & { actions: GameActions & WorldActions }>()((set, get) => {
   function runWithDraft<T>(
     fn: (draft: GameState, feed: GameFeedEvent[]) => ActionResult<T>,
   ): ActionResult<T> {
@@ -88,6 +97,8 @@ export const useGame = create<GameStore>()((set, get) => {
     fn(draft, feed);
     if (draft.settings.autosave && (
       draft.battles.live?.phase !== current.battles.live?.phase ||
+      draft.world.pendingEvent?.id !== current.world.pendingEvent?.id ||
+      draft.rosterOrder.length !== current.rosterOrder.length ||
       feed.some((event) => event.type === 'training_done')
     )) {
       saveToSlot(draft, 'auto');
@@ -151,6 +162,9 @@ export const useGame = create<GameStore>()((set, get) => {
 
       restMc: (mcId) => runWithDraft((draft) => restMc(draft, mcId)),
 
+      renewContract: (mcId, choice) =>
+        runWithDraft((draft) => renewContract(draft, mcId, choice)),
+
       equipGear: (mcId, ownedGearId) =>
         runWithDraft((draft) => equipGear(draft, mcId, ownedGearId)),
 
@@ -198,6 +212,9 @@ export const useGame = create<GameStore>()((set, get) => {
       startBattle: (setup) =>
         runWithDraft((draft) => startBattle(draft, setup)),
 
+      startGrudgeMatch: (mcId, rivalId, venueId) =>
+        runWithDraft((draft) => startGrudgeMatch(draft, mcId, rivalId, venueId)),
+
       chooseTactic: (tactic) =>
         runWithDraft((draft) => chooseTactic(draft, tactic)),
 
@@ -229,6 +246,9 @@ export const useGame = create<GameStore>()((set, get) => {
         runWithDraft((draft) => nextTournamentMatch(draft, instanceId)),
 
       /* ---- notifications / settings ---- */
+      resolveWeeklyEvent: (eventId, choiceIndex) =>
+        runWithDraft((draft, feed) => resolveWeeklyEvent(draft, eventId, choiceIndex, feed)),
+
       markNotificationRead: (id) => {
         mutateDraft((draft) => {
           const notif = draft.notifications.find((n) => n.id === id);

@@ -32,6 +32,7 @@ import { SettingsAudioModal } from './SettingsAudioModal';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { usePwaInstall } from './usePwaInstall';
 import { PwaInstallGuideModal } from './PwaInstallGuideModal';
+import { WeeklyEventDialog } from './WeeklyEventDialog';
 
 export type HudTabId = 'studio' | 'roster' | 'battle' | 'tournament' | 'log';
 
@@ -508,7 +509,13 @@ export function GameHud({
         <DossierNavigation.Provider value={{mcId: floorMc, open: id => {
           setFloorMc(id);
           onTabChange('roster');
-        }}}>{children}</DossierNavigation.Provider>
+        }}}>
+          <WeeklyEventDialog
+            key={`${state.meta.saveId}:${state.meta.createdAt}`}
+            blocked={hasLiveBattle || dialogOpen}
+          />
+          {children}
+        </DossierNavigation.Provider>
       </main>
 
       {/* Mobile Bottom Navigation */}

@@ -1,5 +1,7 @@
 import type { ActionResult } from '@/types/actions';
 import {
+  CORE_STAT_KEYS,
+  PERSONALITIES,
   SAVE_VERSION,
   type GameState,
   type SaveFile,
@@ -8,7 +10,11 @@ import {
   type SaveSlotSummary,
 } from '@/types/game';
 import { STATION_DEFS, STUDIO_TIERS } from '@/data';
-import { cloneState, err, ok, okVoid } from './utils';
+import { getWeeklyEventDefinition } from './events';
+import { personalityFor } from './personality';
+import { refreshRankings } from './rankings';
+import { cloneState, err, getWeekIndex, ok, okVoid } from './utils';
+import { createWorldState } from './world';
 
 const INDEX_KEY = 'liptap:saves:index:v1';
 const slotKey = (slot: SaveSlotId) => `liptap:save:${slot}:v1`;
@@ -54,7 +60,28 @@ function removeStorage(key: string): boolean {
 }
 
 /** Migration table keyed by source save version. */
-export const SAVE_MIGRATIONS: SaveMigrations = {};
+export const SAVE_MIGRATIONS: SaveMigrations = {
+  1: (raw) => {
+    if (!isObject(raw) || !isObject(raw.mcs) || !isObject(raw.clock) || !isObject(raw.clock.date)) {
+      return raw;
+    }
+    const { year, month, week } = raw.clock.date;
+    if (typeof year !== 'number' || typeof month !== 'number' || typeof week !== 'number' ||
+        typeof raw.rngSeed !== 'number' || ![year, month, week, raw.rngSeed].every(Number.isFinite)) {
+      return raw;
+    }
+    const date = { year, month, week } as GameState['clock']['date'];
+    const mcs = Object.fromEntries(Object.entries(raw.mcs).map(([id, mc]) => [
+      id,
+      isObject(mc) ? {
+        ...mc,
+        personality: personalityFor(id, typeof mc.age === 'number' ? mc.age : 0),
+        rivalries: {},
+      } : mc,
+    ]));
+    return { ...raw, version: 2, mcs, world: createWorldState(raw.rngSeed, getWeekIndex(date)) };
+  },
+};
 
 export function buildSaveSummary(state: GameState, slotId: SaveSlotId): SaveSlotSummary {
   return {
@@ -86,6 +113,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   if (!Number.isInteger(version) || version < 1 || version > SAVE_VERSION) {
     return err('invalid_input', `Hindi suportado ang save version (${String(raw.version)}).`);
   }
+  const migrated = version < SAVE_VERSION;
 
   while (version < SAVE_VERSION) {
     const migrate = SAVE_MIGRATIONS[version];
@@ -96,7 +124,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     version += 1;
   }
 
-  if (!isObject(current)) {
+  if (!isObject(current) || current.version !== SAVE_VERSION) {
     return err('invalid_input', 'Sira ang migrated save data.');
   }
 
@@ -114,6 +142,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     'unlocks',
     'lifetime',
     'settings',
+    'world',
   ];
 
   for (const key of requiredObjects) {
@@ -127,6 +156,19 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   }
   if (!Array.isArray(current.calendar) || !Array.isArray(current.notifications)) {
     return err('invalid_input', 'Kulang ang calendar o notifications sa save file.');
+  }
+
+  if (!isObject(current.mcs) || !Object.values(current.mcs).every(isWorldMc)) {
+    return err('invalid_input', 'Hindi wasto ang MC data sa save file.');
+  }
+
+  const world = current.world;
+  if (!isObject(world) || !Number.isInteger(world.nextEventWeek) ||
+      !Array.isArray(world.recentEventIds) || !world.recentEventIds.every((id) => typeof id === 'string') ||
+      !isObject(world.rankings) || !Number.isInteger(world.rankings.week) ||
+      !Array.isArray(world.rankings.entries) || !world.rankings.entries.every(isRankingEntry) ||
+      !isPendingEvent(world.pendingEvent)) {
+    return err('invalid_input', 'Hindi wasto ang weekly world data sa save file.');
   }
 
   const clock = current.clock as Record<string, unknown>;
@@ -193,7 +235,37 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     }
   }
 
-  return ok(cloneState(current as unknown as GameState));
+  const state = cloneState(current as unknown as GameState);
+  if (migrated) refreshRankings(state);
+  return ok(state);
+}
+
+function isWorldMc(mc: unknown): boolean {
+  if (!isObject(mc) || typeof mc.id !== 'string' || !isObject(mc.rivalries) ||
+      !PERSONALITIES.some((personality) => personality === mc.personality)) return false;
+  const { stats, record, hidden } = mc;
+  return isObject(stats) && CORE_STAT_KEYS.every((stat) => Number.isFinite(stats[stat])) &&
+    isObject(record) && [record.wins, record.losses, record.championships].every(Number.isFinite) &&
+    isObject(hidden) && typeof hidden.clout === 'number' && Number.isFinite(hidden.clout) && hidden.clout >= 0 &&
+    Object.values(mc.rivalries).every((rivalry) =>
+      isObject(rivalry) && typeof rivalry.heat === 'number' && Number.isInteger(rivalry.heat) &&
+      rivalry.heat >= 0 && rivalry.heat <= 100 &&
+      (rivalry.lastResultId === undefined || typeof rivalry.lastResultId === 'string') &&
+      (rivalry.calledOut === undefined || typeof rivalry.calledOut === 'boolean'),
+    );
+}
+
+function isRankingEntry(entry: unknown): boolean {
+  return isObject(entry) && typeof entry.mcId === 'string' && Number.isFinite(entry.rating) &&
+    Number.isInteger(entry.rank) && (entry.previousRank === undefined || Number.isInteger(entry.previousRank));
+}
+
+function isPendingEvent(event: unknown): boolean {
+  return event === null || (isObject(event) && typeof event.id === 'string' &&
+    Number.isInteger(event.week) && typeof event.definitionId === 'string' &&
+    getWeeklyEventDefinition(event.definitionId) !== undefined &&
+    (event.mcId === undefined || typeof event.mcId === 'string') &&
+    (event.rivalId === undefined || typeof event.rivalId === 'string'));
 }
 
 export function saveToSlot(state: GameState | null, slot: SaveSlotId): ActionResult<SaveSlotSummary> {

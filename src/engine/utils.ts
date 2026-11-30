@@ -6,6 +6,7 @@ import {
   VENUES,
 } from '@/data';
 import { createRng, type Rng } from '@/lib/rng';
+import { personalityFor } from './personality';
 import type { ActionErrorCode, ActionResult, GameFeedEvent } from '@/types/actions';
 import {
   CORE_STAT_KEYS,
@@ -215,6 +216,8 @@ export function instantiateMc(tpl: MCTemplate, overrides?: Partial<MC>): MC {
     energy: tpl.maxEnergy,
     maxEnergy: tpl.maxEnergy,
     mood: 'steady',
+    personality: personalityFor(tpl.id, tpl.age),
+    rivalries: {},
     xp: 0,
     level: tpl.level,
     equippedGear: {},

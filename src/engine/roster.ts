@@ -14,7 +14,7 @@ import {
   okVoid,
 } from './utils';
 
-function isMcInActiveTournament(state: GameState, mcId: ID): boolean {
+export function isMcInActiveTournament(state: GameState, mcId: ID): boolean {
   for (const instanceId of Object.values(state.tournaments.registrations)) {
     const inst = state.tournaments.instances[instanceId];
     if (!inst || inst.status === 'completed') continue;
@@ -111,6 +111,12 @@ export function releaseMc(state: GameState, mcId: ID): ActionResult {
     return err('busy', `Nasa active tournament bracket pa si ${mc.stageName}.`);
   }
 
+  removeMcFromRoster(state, mc);
+  return okVoid();
+}
+
+/** Release equipment and preserve the MC's career when a deal ends. */
+export function removeMcFromRoster(state: GameState, mc: GameState['mcs'][ID]): void {
   for (const [slot, ownedId] of Object.entries(mc.equippedGear) as [GearSlot, ID | undefined][]) {
     if (!ownedId) continue;
     const item = state.inventory[ownedId];
@@ -123,9 +129,7 @@ export function releaseMc(state: GameState, mcId: ID): ActionResult {
   mc.status = 'free_agent';
   mc.contract = null;
   mc.restWeeks = 0;
-  state.rosterOrder = state.rosterOrder.filter((id) => id !== mcId);
-
-  return okVoid();
+  state.rosterOrder = state.rosterOrder.filter((id) => id !== mc.id);
 }
 
 export function restMc(state: GameState, mcId: ID): ActionResult {
@@ -162,7 +166,7 @@ export function buyGear(state: GameState, gearDefId: ID): ActionResult<ID> {
   if (!def) {
     return err('not_found', `Walang gear na "${gearDefId}".`);
   }
-  if (state.studio.labelFame < def.unlockFame) {
+  if (state.studio.labelFame < def.unlockFame && !state.unlocks.gear.includes(def.id)) {
     return err(
       'locked',
       `Kailangan ng ${def.unlockFame} Label Fame para mabili ang ${def.name}.`,

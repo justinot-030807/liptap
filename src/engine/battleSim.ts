@@ -36,6 +36,8 @@ import {
   type VenueDef,
 } from '@/types/game';
 import { getEffectiveHidden, getEffectiveStats } from './selectors';
+import { MOOD_IMPACT } from './personality';
+import { grudgeCallback, GRUDGE_PURSE_MULTIPLIER } from './rivalry';
 import { clamp, getStaffSkillSum } from './utils';
 
 function pickPopup(
@@ -261,8 +263,9 @@ function evaluateSideRound(
   const lowStaminaRisk = avgStaminaBefore < 35 ? 10 : 0;
   const freestyleRelief =
     tactic === 'rebuttal_counter' ? avgStat('freestyle') * 0.05 : 0;
+  const moodRisk = mcs.reduce((sum, mc) => sum + MOOD_IMPACT[mc.mood].choke, 0) / Math.max(1, mcs.length);
   const chokePct = clamp(
-    avgHidden('chokeRisk') +
+    avgHidden('chokeRisk') + moodRisk +
       tacticDef.chokeModifier +
       venue.chokePressure +
       stageFrightExtra +
@@ -456,10 +459,10 @@ export function generateBattleRound(params: {
   if (roundNumber === 1) {
     pushEvent({
       kind: 'host_call',
-      text: `${setup.sides.A.displayName} vs ${setup.sides.B.displayName} sa ${venue.name}!`,
+      text: `${setup.grudge ? 'Grudge Match! ' : ''}${setup.sides.A.displayName} vs ${setup.sides.B.displayName} sa ${venue.name}!`,
       hypeDelta: 0,
       impact: 0.4,
-      popup: pickPopup(rng, 'battle_start'),
+      popup: setup.grudge ? 'Grudge Match!' : pickPopup(rng, 'battle_start'),
     });
   }
 
@@ -478,6 +481,7 @@ export function generateBattleRound(params: {
     const oppMcs = roll.oppMcs;
     const totalHypeMagnitude = Math.abs(roll.rawHypeShift);
     const sign = roll.rawHypeShift >= 0 ? dir : -dir;
+    const callback = roundNumber === 1 ? grudgeCallback(setup, side) : undefined;
 
     const getSpeaker = (idx: number): MC =>
       roll.mcs[idx % Math.max(1, roll.mcs.length)] ??
@@ -502,8 +506,8 @@ export function generateBattleRound(params: {
       pushEvent({
         kind: 'bar',
         side,
-        mcId: speaker.id,
-        text: interpolateBar(opener.text, speaker, oppLead),
+        mcId: callback?.speakerId ?? speaker.id,
+        text: callback?.text ?? interpolateBar(opener.text, speaker, oppLead),
         hypeDelta: dir * 2,
         impact: 0.25,
       });
@@ -542,8 +546,8 @@ export function generateBattleRound(params: {
     pushEvent({
       kind: firstKind,
       side,
-      mcId: bar1Mc.id,
-      text: interpolateBar(bar1.text, bar1Mc, oppLead),
+      mcId: callback?.speakerId ?? bar1Mc.id,
+      text: callback?.text ?? interpolateBar(bar1.text, bar1Mc, oppLead),
       hypeDelta: sign * Math.max(2, Math.round(totalHypeMagnitude * 0.25)),
       impact: firstKind === 'rebuttal' ? 0.7 : 0.4,
       popup: firstKind === 'rebuttal' ? pickPopup(rng, 'rebuttal') : undefined,
@@ -789,7 +793,7 @@ export function simulateBattlePure(
     state && setup.sides.A.isPlayer ? getStaffSkillSum(state, 'hype_man') : 0;
 
   let crowdHype = clamp(
-    Math.round((avgAppealA - avgAppealB) * 0.25 + hypeManBonus),
+    Math.round((avgAppealA - avgAppealB) * 0.25 + hypeManBonus + (setup.grudge?.crowdBias ?? 0)),
     -30,
     30,
   );
@@ -851,7 +855,7 @@ export function simulateBattlePure(
     crowd: scored.crowd,
     verdict: scored.verdict,
     rewards: {
-      purse: venue?.basePurse ?? 500,
+      purse: Math.round((venue?.basePurse ?? 500) * (setup.grudge ? GRUDGE_PURSE_MULTIPLIER : 1)),
       xpByMc,
       cloutByMc,
       labelFame: tier * 4,

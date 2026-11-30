@@ -14,7 +14,7 @@ import {
 import { getEffectiveStats, getMcOverall, useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { GEAR_BY_ID, TRAITS } from '@/data';
-import { formatPeso, formatViews } from '@/lib/utils';
+import { formatViews } from '@/lib/utils';
 import { McPortrait } from '@/sprites';
 import {
   CORE_STAT_KEYS,
@@ -27,12 +27,13 @@ import { Badge, Button, Card, CardContent, Progress } from '@/components/ui';
 import {
   ARCHETYPE_LABELS,
   GEAR_SLOT_LABELS,
-  MOOD_META,
   RARITY_TONES,
   STAT_META,
   TACTIC_SHORT_LABELS,
-  formatGameDate,
 } from '@/components/ui/gameLabels';
+import { ContractPanel } from './ContractPanel';
+import { McMood } from './McMood';
+import { McRivalries } from './McRivalries';
 
 const GEAR_SLOTS: GearSlot[] = ['mic', 'headwear', 'top', 'eyewear', 'chain', 'kicks', 'notebook'];
 
@@ -59,7 +60,6 @@ export function McDossier({
 
   const effective = getEffectiveStats(mc, state);
   const overall = getMcOverall(mc, state);
-  const moodMeta = MOOD_META[mc.mood];
 
   const unequippedInventory = Object.values(state.inventory).filter(
     (item) => item.equippedBy === null,
@@ -102,13 +102,13 @@ export function McDossier({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant={moodMeta.tone}>{moodMeta.label}</Badge>
                 {isTraining && <Badge variant="teal">Training</Badge>}
                 {mc.restWeeks > 0 && <Badge variant="warning">Resting ({mc.restWeeks}w)</Badge>}
               </div>
             </div>
 
             <p className="text-xs text-foreground/90 leading-relaxed">{mc.bio}</p>
+            <McMood mc={mc} showImpact />
 
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <Button
@@ -160,7 +160,7 @@ export function McDossier({
           </div>
         </div>
 
-        {/* Energy & Hidden / Contract Readout */}
+        {/* Energy and hidden attributes */}
         <div className="grid gap-3 rounded-md border border-border/80 bg-secondary/35 p-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs tabular-nums">
@@ -174,13 +174,6 @@ export function McDossier({
               max={mc.maxEnergy}
               tone={mc.energy < 25 ? 'crimson' : mc.energy < 50 ? 'warning' : 'teal'}
             />
-            {mc.contract && (
-              <div className="flex flex-wrap gap-x-3 text-[11px] text-muted-foreground tabular-nums pt-0.5">
-                <span>Salary: {formatPeso(mc.contract.salary)}/wk</span>
-                <span>Cut: {Math.round(mc.contract.revenueShare * 100)}%</span>
-                <span>Signed {formatGameDate(mc.contract.signedOn)}</span>
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
@@ -197,7 +190,7 @@ export function McDossier({
               </div>
             </div>
             <div className="rounded border border-border/70 bg-background/60 p-1.5">
-              <div className="text-[11px] text-muted-foreground">Choke Risk</div>
+              <div className="text-[11px] text-muted-foreground">Base Choke Risk</div>
               <div
                 className={`font-[family-name:var(--font-game)] text-sm font-bold ${
                   mc.hidden.chokeRisk > 15 ? 'text-crimson' : 'text-foreground'
@@ -208,6 +201,9 @@ export function McDossier({
             </div>
           </div>
         </div>
+
+        <ContractPanel state={state} mc={mc} />
+        <McRivalries state={state} mc={mc} isTraining={isTraining} onFeedback={onActionFeedback} />
 
         {/* 6 Core Stats vs Potential Ceiling */}
         <div className="space-y-2">

@@ -11,6 +11,7 @@ import {
   type TrainingResult,
   type TrainingSession,
 } from '@/types/game';
+import { MOOD_IMPACT, personalityTrainingBonus } from './personality';
 import {
   applyCash,
   awardMcXp,
@@ -156,9 +157,7 @@ export function completeTrainingSession(
   const beatmakerSkill = getStaffSkillSum(state, 'beatmaker');
   const beatmakerMult = 1 + beatmakerSkill * 0.03;
 
-  let moodMult = 1;
-  if (mc.mood === 'fired_up') moodMult = 1.1;
-  else if (mc.mood === 'tilted' || mc.mood === 'slump') moodMult = 0.85;
+  const motivation = MOOD_IMPACT[mc.mood].training * personalityTrainingBonus(mc.personality, drill.station);
 
   const greatChance = clamp(
     drill.greatChance + (mc.mood === 'fired_up' ? 0.05 : 0),
@@ -175,7 +174,7 @@ export function completeTrainingSession(
     if (!base || base <= 0) continue;
 
     const staffBonus = key === 'flow' || key === 'delivery' ? beatmakerMult : 1;
-    const raw = base * stationMult * staffBonus * moodMult * greatMult;
+    const raw = base * stationMult * staffBonus * motivation * greatMult;
     const current = mc.stats[key];
     const pot = mc.potential[key];
 

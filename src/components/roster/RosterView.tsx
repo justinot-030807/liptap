@@ -1,6 +1,5 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { DossierNavigation } from '@/components/hud/DossierNavigation';
-import { useMemo, useState } from 'react';
 import {
   Users,
   ShoppingBag,
@@ -14,11 +13,12 @@ import { audioEngine } from '@/audio';
 import { STUDIO_TIERS } from '@/data';
 import { McSprite } from '@/sprites';
 import { Badge, Button, Card, CardContent, Progress } from '@/components/ui';
-import { ARCHETYPE_LABELS, MOOD_META } from '@/components/ui/gameLabels';
+import { ARCHETYPE_LABELS } from '@/components/ui/gameLabels';
 import { McDossier } from './McDossier';
 import { GearShopPanel } from './GearShopPanel';
 import { ScoutingPanel } from './ScoutingPanel';
 import { VideosPanel } from './VideosPanel';
+import { McMood } from './McMood';
 
 type RosterSubTab = 'roster' | 'gear' | 'scouting' | 'videos';
 
@@ -28,6 +28,14 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
   const floorMc = useContext(DossierNavigation).mcId;
   const [selectedMcId, setSelectedMcId] = useState(initialMcId ?? floorMc);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const requestedMcId = initialMcId ?? floorMc;
+
+  useEffect(() => {
+    if (requestedMcId) {
+      setSelectedMcId(requestedMcId);
+      setSubTab('roster');
+    }
+  }, [requestedMcId]);
 
   const signedMcs = useMemo(() => {
     if (!state) return [];
@@ -114,7 +122,7 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-xs underline cursor-pointer"
+            className="min-h-11 px-2 text-xs underline cursor-pointer"
           >
             Dismiss
           </button>
@@ -143,7 +151,6 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
                 const selected = mc.id === activeMc?.id;
                 const isTraining = busyMcIds.has(mc.id);
                 const ovr = getMcOverall(mc, state);
-                const moodMeta = MOOD_META[mc.mood];
 
                 return (
                   <button
@@ -178,10 +185,10 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
 
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         <Badge variant="muted">{ARCHETYPE_LABELS[mc.archetype]}</Badge>
-                        <Badge variant={moodMeta.tone}>{moodMeta.label}</Badge>
                         {isTraining && <Badge variant="teal">Training</Badge>}
                         {mc.restWeeks > 0 && <Badge variant="warning">Resting</Badge>}
                       </div>
+                      <McMood mc={mc} />
 
                       <div className="flex items-center gap-2 text-[11px] tabular-nums">
                         <Progress
@@ -203,6 +210,7 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
             <div className="min-w-0 lg:col-span-7">
               {activeMc && (
                 <McDossier
+                  key={activeMc.id}
                   state={state}
                   mc={activeMc}
                   isTraining={busyMcIds.has(activeMc.id)}
