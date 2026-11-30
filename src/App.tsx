@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '@/engine';
-import { audioEngine } from '@/audio';
+import { audioEngine, bindAudioGestures } from '@/audio';
 import {
   TitleScreen,
   GameHud,
@@ -19,28 +19,18 @@ export function App() {
 
   const hasLiveBattle = Boolean(state?.battles.live);
   const settings = state?.settings;
+  const musicScreen = !state ? 'title' : activeTab === 'battle' || hasLiveBattle ? 'prebattle' : 'studio';
 
-  // Unlock Web Audio cleanly on first pointer/key gesture (including on TitleScreen).
-  useEffect(() => {
-    const unlockOnce = () => {
-      void audioEngine.unlock();
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-    };
-  }, []);
+  useEffect(bindAudioGestures, []);
 
-  // Keep audio engine volume/mute synced with active save settings.
   useEffect(() => {
-    if (settings) {
-      audioEngine.applySettings(settings);
-    }
+    audioEngine.applySettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    audioEngine.setScreen(musicScreen);
+  }, [musicScreen]);
+  useEffect(() => () => audioEngine.setScreen(null), []);
 
   // Auto-focus the Battle tab whenever a live battle starts (e.g. from TournamentView or loaded save).
   useEffect(() => {
@@ -48,13 +38,6 @@ export function App() {
       setActiveTab('battle');
     }
   }, [hasLiveBattle, activeTab]);
-
-  // Stop battle loop music if the user exits back to TitleScreen.
-  useEffect(() => {
-    if (!state) {
-      audioEngine.stopBeat();
-    }
-  }, [state]);
 
   if (!state) {
     return <TitleScreen onGameStarted={() => setActiveTab('studio')} />;

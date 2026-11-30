@@ -1,124 +1,35 @@
-import { render as plinkRender, type Sound } from 'plinkfx/core';
-import {
-  click as plinkClick,
-  comboChain as plinkComboChain,
-  crit as plinkCrit,
-  kaChing as plinkKaChing,
-  levelUp as plinkLevelUp,
-  lose as plinkLose,
-  roundStart as plinkRoundStart,
-  victory as plinkVictory,
-} from 'plinkfx/sounds';
 import { SFX_FILES, assetUrl } from '@/assets/palettes';
 import type { SfxId } from '@/types/media';
-import { ensureAudioBus, getAudioSettings, type AudioBus } from './context';
+import { duckMusic, getAudioBus, getAudioSettings, isAudioMuted, type AudioBus } from './context';
 
 type SfxFileKey = keyof typeof SFX_FILES;
-
-// 20-param ZzFX presets (MIT, KilledByAPixel)
-const ZZFX_PRESETS = {
-  statTick: [0.65, 0.02, 523, 0.01, 0.04, 0.09, 1, 1.2, 0, 0, 120, 0.04, 0, 0, 0, 0, 0, 0.7, 0.02],
-  greatSparkle: [0.85, 0.02, 587, 0.01, 0.08, 0.22, 1, 1.4, 0, 0, 260, 0.05, 0.08, 0, 0, 0, 0.04, 0.8, 0.03],
-  comboFanfare: [0.95, 0.01, 523, 0.01, 0.14, 0.34, 1, 1.5, 0, 0, 196, 0.06, 0.09, 0, 0, 0, 0.06, 0.85, 0.05],
-  levelUpArp: [0.9, 0.01, 440, 0.01, 0.12, 0.32, 2, 1.3, 0, 0, 220, 0.05, 0.07, 0, 0, 0, 0.05, 0.85, 0.04],
-  trophyBurst: [1.0, 0.01, 659, 0.02, 0.18, 0.42, 1, 1.6, 0, 0, 260, 0.07, 0.09, 0, 0, 0, 0.07, 0.9, 0.06],
-} as const;
-
-type ZzfxModule = typeof import('zzfx');
+type Cue = SfxId | 'host_call' | 'round_start' | 'time_call' | 'punchline' | 'heavy_punchline';
 
 const wavCache = new Map<SfxFileKey, AudioBuffer>();
 const wavLoading = new Map<SfxFileKey, Promise<void>>();
-const plinkBufferCache = new WeakMap<Sound, AudioBuffer[]>();
-const lastPlayTime = new Map<string, number>();
+const lastPlayTime = new Map<Cue, number>();
 
-let zzfxPromise: Promise<ZzfxModule | null> | null = null;
-let zzfxModule: ZzfxModule | null = null;
-let preloadedAll = false;
-
-function loadZzfx(): Promise<ZzfxModule | null> {
-  if (zzfxModule) return Promise.resolve(zzfxModule);
-  if (typeof AudioContext === 'undefined') return Promise.resolve(null);
-  if (!zzfxPromise) {
-    zzfxPromise = import('zzfx')
-      .then((mod) => {
-        zzfxModule = mod;
-        return mod;
-      })
-      .catch(() => null);
-  }
-  return zzfxPromise;
-}
-
-function playFloatSamples(
+function playChime(
   bus: AudioBus,
-  samples: Float32Array,
-  sampleRate: number,
-  volume = 1,
-  playbackRate = 1,
-): void {
-  if (samples.length === 0) return;
-  const buf = bus.ctx.createBuffer(1, samples.length, sampleRate);
-  buf.getChannelData(0).set(samples);
-
-  const src = bus.ctx.createBufferSource();
-  src.buffer = buf;
-  src.playbackRate.value = playbackRate;
-
-  const gain = bus.ctx.createGain();
-  gain.gain.value = volume;
-
-  src.connect(gain).connect(bus.sfxGain);
-  src.start();
-}
-
-function playPlinkSound(
-  bus: AudioBus,
-  sound: Sound,
-  volume = 0.8,
+  notes: readonly number[],
+  level: number,
   rate = 1,
-  variant = 0,
+  duration = 0.18,
 ): void {
-  let variants = plinkBufferCache.get(sound);
-  if (!variants) {
-    variants = [];
-    plinkBufferCache.set(sound, variants);
+  const now = bus.ctx.currentTime;
+  for (const [index, note] of notes.entries()) {
+    const time = now + index * duration * 0.46;
+    const oscillator = bus.ctx.createOscillator();
+    oscillator.type = 'triangle';
+    oscillator.frequency.value = note * rate;
+    const gain = bus.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    oscillator.connect(gain).connect(bus.sfxGain);
+    oscillator.start(time);
+    oscillator.stop(time + duration);
   }
-  const slot = Math.abs(variant) % 4;
-  let buf = variants[slot];
-  if (!buf) {
-    const rendered = plinkRender(sound, { sampleRate: bus.ctx.sampleRate, seed: slot });
-    buf = bus.ctx.createBuffer(1, rendered.length, bus.ctx.sampleRate);
-    buf.getChannelData(0).set(rendered);
-    variants[slot] = buf;
-  }
-
-  const src = bus.ctx.createBufferSource();
-  src.buffer = buf;
-  src.playbackRate.value = rate;
-
-  const gain = bus.ctx.createGain();
-  gain.gain.value = volume;
-
-  src.connect(gain).connect(bus.sfxGain);
-  src.start();
-}
-
-function playZzfxPreset(
-  bus: AudioBus,
-  params: readonly (number | undefined)[],
-  volume = 0.55,
-  rate = 1,
-): void {
-  if (zzfxModule) {
-    const samples = zzfxModule.ZZFX.buildSamples(...params);
-    playFloatSamples(bus, samples, zzfxModule.ZZFX.sampleRate, volume, rate);
-    return;
-  }
-  void loadZzfx().then((mod) => {
-    if (!mod) return;
-    const samples = mod.ZZFX.buildSamples(...params);
-    playFloatSamples(bus, samples, mod.ZZFX.sampleRate, volume, rate);
-  });
 }
 
 async function fetchWavBuffer(bus: AudioBus, key: SfxFileKey): Promise<void> {
@@ -162,17 +73,17 @@ function playWav(bus: AudioBus, key: SfxFileKey, volume = 0.85, rate = 1): boole
   return true;
 }
 
-/** Preload curated CC0 WAV assets & ZzFX module on user audio unlock. */
+/** Cache short, offline one-shots after the shared context has been unlocked. */
 export function preloadSfxAssets(): void {
-  const bus = ensureAudioBus();
+  const bus = getAudioBus();
   if (!bus) return;
-  void loadZzfx();
-
-  if (preloadedAll) return;
-  preloadedAll = true;
-  (Object.keys(SFX_FILES) as SfxFileKey[]).forEach((key) => {
+  const files: SfxFileKey[] = [
+    'boomHit', 'cashRegister', 'click', 'coinDrop', 'crowdPop', 'crowdRoar',
+    'deflate', 'error', 'fanfare', 'popper', 'roundBell', 'scratch', 'sparkle',
+  ];
+  for (const key of files) {
     void fetchWavBuffer(bus, key);
-  });
+  }
 }
 
 /** Synthesized 3-detuned-saw DJ Airhorn (100% Web Audio, zero CC-BY-NC files). */
@@ -368,45 +279,50 @@ function playRoundBellSynth(bus: AudioBus): void {
   }
 }
 
-export function triggerSfx(id: SfxId, step = 0): void {
-  const settings = getAudioSettings();
-  if (settings.muted || settings.sfxVolume <= 0) return;
+function playBoomSynth(bus: AudioBus): void {
+  const now = bus.ctx.currentTime;
+  const osc = bus.ctx.createOscillator();
+  const gain = bus.ctx.createGain();
+  osc.frequency.setValueAtTime(138, now);
+  osc.frequency.exponentialRampToValueAtTime(43, now + 0.14);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.49, now + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+  osc.connect(gain).connect(bus.sfxGain);
+  osc.start(now);
+  osc.stop(now + 0.43);
+}
 
-  const bus = ensureAudioBus();
-  if (!bus) return;
-  if (bus.ctx.state === 'suspended') {
-    void bus.ctx.resume().catch(() => {});
-  }
+export function triggerSfx(id: Cue, step = 0): void {
+  const bus = getAudioBus();
+  if (!bus || isAudioMuted() || getAudioSettings().sfxVolume <= 0) return;
 
   // Mix protection cooldown against rapid multi-trigger clipping
-  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const prevMs = lastPlayTime.get(id) ?? -999;
-  const minCooldown = id === 'click' || id === 'stat_up' ? 32 : 65;
-  if (nowMs - prevMs < minCooldown) return;
-  lastPlayTime.set(id, nowMs);
+  const now = bus.ctx.currentTime;
+  const prev = lastPlayTime.get(id) ?? -1;
+  const minCooldown = id === 'click' || id === 'stat_up' ? 0.032 : 0.065;
+  if (now - prev < minCooldown) return;
+  lastPlayTime.set(id, now);
 
   const semitoneRate = 2 ** (Math.max(-6, Math.min(16, step)) / 12);
 
   switch (id) {
     case 'click': {
-      playPlinkSound(bus, plinkClick, 0.65, 1, step);
+      if (!playWav(bus, 'click', 0.55)) playChime(bus, [680], 0.15, 1, 0.037);
       break;
     }
     case 'stat_up': {
-      playPlinkSound(bus, plinkComboChain, 0.72, semitoneRate, step);
-      playZzfxPreset(bus, ZZFX_PRESETS.statTick, 0.25, semitoneRate);
+      playChime(bus, [523, 784], 0.23, semitoneRate, 0.1);
       break;
     }
     case 'great': {
-      playPlinkSound(bus, plinkCrit, 0.65, 1, step);
-      playZzfxPreset(bus, ZZFX_PRESETS.greatSparkle, 0.45, 1);
+      playChime(bus, [587, 784, 1175], 0.22);
       playWav(bus, 'sparkle', 0.55);
       break;
     }
     case 'combo': {
-      playZzfxPreset(bus, ZZFX_PRESETS.comboFanfare, 0.52, 1);
       if (!playWav(bus, 'fanfare', 0.72)) {
-        playPlinkSound(bus, plinkVictory, 0.68, 1, step);
+        playChime(bus, [392, 523, 659, 784], 0.24, 1, 0.22);
       }
       break;
     }
@@ -414,15 +330,25 @@ export function triggerSfx(id: SfxId, step = 0): void {
       const hadCash = playWav(bus, 'cashRegister', 0.75);
       playWav(bus, 'coinDrop', 0.45);
       if (!hadCash) {
-        playPlinkSound(bus, plinkKaChing, 0.75, 1, step);
+        playChime(bus, [1047, 1568], 0.23, 1, 0.13);
       }
       break;
     }
+    case 'round_start':
     case 'round_bell': {
-      if (!playWav(bus, 'roundBell', 0.8)) {
-        playPlinkSound(bus, plinkRoundStart, 0.72, 1, step);
-      }
+      if (id === 'round_start') duckMusic(0.52);
+      playWav(bus, 'roundBell', 0.53);
       playRoundBellSynth(bus);
+      break;
+    }
+    case 'host_call': {
+      duckMusic(0.57);
+      playChime(bus, [440, 588], 0.25, 1, 0.19);
+      break;
+    }
+    case 'time_call': {
+      duckMusic(0.72);
+      playAirhornSynth(bus);
       break;
     }
     case 'airhorn': {
@@ -434,20 +360,18 @@ export function triggerSfx(id: SfxId, step = 0): void {
       playWav(bus, 'scratch', 0.45);
       break;
     }
-    case 'crowd_pop': {
-      const hadPop = playWav(bus, 'crowdPop', 0.75);
-      playWav(bus, 'sub808Short', 0.55);
-      if (!hadPop) {
-        playCrowdCheerSynth(bus, false);
-      }
-      break;
-    }
+    case 'punchline':
+    case 'heavy_punchline':
+    case 'crowd_pop':
     case 'crowd_roar': {
-      const hadRoar = playWav(bus, 'crowdRoar', 0.85);
-      playWav(bus, 'boomHit', 0.6);
-      playWav(bus, 'popper', 0.6);
-      if (!hadRoar) {
-        playCrowdCheerSynth(bus, true);
+      const big = id === 'heavy_punchline' || id === 'crowd_roar';
+      const punchline = id === 'punchline' || id === 'heavy_punchline';
+      if (punchline) {
+        duckMusic(big ? 0.85 : 0.48);
+        if (!playWav(bus, 'boomHit', big ? 0.86 : 0.65)) playBoomSynth(bus);
+      }
+      if (!playWav(bus, big ? 'crowdRoar' : 'crowdPop', big ? 0.73 : 0.61)) {
+        playCrowdCheerSynth(bus, big);
       }
       break;
     }
@@ -455,7 +379,7 @@ export function triggerSfx(id: SfxId, step = 0): void {
       const hadDeflate = playWav(bus, 'deflate', 0.8);
       playChokeSynth(bus);
       if (!hadDeflate) {
-        playPlinkSound(bus, plinkLose, 0.6, 1, step);
+        playChime(bus, [349, 185], 0.16);
       }
       break;
     }
@@ -465,17 +389,14 @@ export function triggerSfx(id: SfxId, step = 0): void {
       break;
     }
     case 'trophy': {
-      playZzfxPreset(bus, ZZFX_PRESETS.trophyBurst, 0.55, 1);
-      playWav(bus, 'fanfare', 0.78);
-      playWav(bus, 'popper', 0.7);
-      if (!playWav(bus, 'crowdRoar', 0.75)) {
-        playPlinkSound(bus, plinkVictory, 0.75, 1, step);
-      }
+      playChime(bus, [392, 523, 659, 784, 1047], 0.28, 1, 0.25);
+      playWav(bus, 'fanfare', 0.45);
+      playWav(bus, 'popper', 0.33);
+      if (!playWav(bus, 'crowdRoar', 0.45)) playCrowdCheerSynth(bus, true);
       break;
     }
     case 'level_up': {
-      playPlinkSound(bus, plinkLevelUp, 0.72, 1, step);
-      playZzfxPreset(bus, ZZFX_PRESETS.levelUpArp, 0.45, 1);
+      playChime(bus, [440, 554, 659, 880], 0.22);
       break;
     }
   }

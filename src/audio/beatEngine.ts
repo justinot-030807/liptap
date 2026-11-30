@@ -1,7 +1,37 @@
-import type { BeatStyle } from '@/types/game';
-import { ensureAudioBus, type AudioBus } from './context';
+import type { BeatStyle, VenueDef } from '@/types/game';
+import type { AudioBus } from './context';
 
-type ExtendedBeatStyle = BeatStyle | 'old_school' | 'lo_fi';
+export type MusicScreen = 'title' | 'studio' | 'prebattle';
+type ExtendedBeatStyle = BeatStyle | 'lo_fi' | 'title' | 'prebattle';
+type Venue = VenueDef['backdrop'];
+
+export const CROSSFADE_SECONDS = 0.4;
+
+export interface BeatLoop {
+  style: ExtendedBeatStyle;
+  bpm: number;
+  venue?: Venue;
+}
+
+export const SCREEN_LOOPS: Record<MusicScreen, BeatLoop> = {
+  title: { style: 'title', bpm: 96 },
+  studio: { style: 'lo_fi', bpm: 78 },
+  prebattle: { style: 'prebattle', bpm: 86 },
+};
+
+const VENUE_MIXES = {
+  court: { transpose: 0, cutoff: 1550, accent: [3, 11], accentPitch: 420 },
+  bar: { transpose: 2, cutoff: 1080, accent: [7, 15], accentPitch: 610 },
+  club: { transpose: -2, cutoff: 2150, accent: [2, 6, 10, 14], accentPitch: 275 },
+  tent: { transpose: 3, cutoff: 1750, accent: [5, 13], accentPitch: 320 },
+  dome: { transpose: -3, cutoff: 1380, accent: [0, 7, 14], accentPitch: 185 },
+  arena: { transpose: -5, cutoff: 1820, accent: [0, 3, 6, 11], accentPitch: 150 },
+} as const satisfies Record<Venue, { transpose: number; cutoff: number; accent: readonly number[]; accentPitch: number }>;
+
+const TITLE_MELODY = [
+  [0, 523.25], [2, 659.25], [5, 783.99], [8, 659.25], [11, 587.33], [14, 523.25],
+  [16, 440], [19, 523.25], [22, 659.25], [26, 587.33], [29, 392],
+] as const;
 
 interface StylePattern {
   swing: number;
@@ -33,20 +63,33 @@ const PATTERNS: Record<ExtendedBeatStyle, StylePattern> = {
     use808: false,
     crackleGain: 0.018,
   },
-  old_school: {
+  title: {
     swing: 0.08,
     kicks: [1, 0, 0.7, 0, 0, 0, 0.8, 0, 1, 0, 0.8, 0, 0, 0.5, 0, 0],
     snares: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
     hats: [1, 0.5, 0.8, 0.5, 1, 0.5, 0.8, 0.5, 1, 0.5, 0.8, 0.5, 1, 0.5, 0.9, 0.6],
     hatRolls: [],
-    bassNotes: [65.41, null, 130.81, null, 65.41, null, 98, null, 73.42, null, 146.83, null, 82.41, null, 98, null],
-    chordSteps: [0, 8],
+    bassNotes: [65.41, null, null, 65.41, null, null, 98, null, 55, null, null, null, 73.42, null, 49, null],
+    chordSteps: [0, 8, 12],
     chordNotes: [
-      [261.63, 311.13, 392, 466.16], // Cm7
-      [233.08, 293.66, 349.23, 415.3], // Bb7
+      [261.63, 329.63, 392, 493.88],
+      [220, 261.63, 329.63, 392],
+      [196, 246.94, 293.66, 349.23],
     ],
     use808: false,
     crackleGain: 0.014,
+  },
+  prebattle: {
+    swing: 0.05,
+    kicks: [0.76, 0, 0, 0.42, 0, 0, 0, 0, 0.8, 0, 0, 0.55, 0, 0, 0, 0],
+    snares: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.56, 0, 0, 0.19],
+    hats: [0, 0, 0.33, 0, 0, 0.24, 0, 0.32, 0, 0, 0.34, 0, 0, 0, 0.36, 0.28],
+    hatRolls: [],
+    bassNotes: [55, null, null, null, null, null, 58.27, null, 55, null, null, null, null, null, 41.2, null],
+    chordSteps: [0, 9, 14],
+    chordNotes: [[110, 130.81, 164.81], [116.54, 146.83], [164.81, 174.61]],
+    use808: true,
+    crackleGain: 0.009,
   },
   jazz_rap: {
     swing: 0.16,
@@ -126,160 +169,104 @@ const PATTERNS: Record<ExtendedBeatStyle, StylePattern> = {
 export class LookaheadBeatSequencer {
   private timerId: number | null = null;
   private beatTimeoutIds = new Set<number>();
-  private running = false;
-  private style: ExtendedBeatStyle = 'boom_bap';
-  private bpm = 90;
-  private onBeat?: (beatIndex: number) => void;
   private stepIndex = 0;
   private beatCount = 0;
   private nextStepTime = 0;
-  private vinylSource: AudioBufferSourceNode | null = null;
-  private vinylGain: GainNode | null = null;
-  private acapellaFallbackTimer: number | null = null;
+  private vinyl: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
+  private output: GainNode | null = null;
+  private fadeOutTimer: number | null = null;
+  private fadeStartedAt = 0;
 
-  start(style: BeatStyle | string, bpm: number, onBeat?: (beatIndex: number) => void): void {
-    this.stop();
+  constructor(private readonly loop: BeatLoop, private onBeat?: (beatIndex: number) => void) {}
 
-    const normalized: ExtendedBeatStyle =
-      style in PATTERNS ? (style as ExtendedBeatStyle) : 'boom_bap';
-    this.style = normalized;
-    this.bpm = bpm;
-    this.onBeat = onBeat;
-    this.stepIndex = 0;
-    this.beatCount = 0;
-    this.running = true;
-
-    const bus = ensureAudioBus();
-    if (!bus) {
-      // Fallback visual beat pulse when Web Audio is unavailable (jsdom/SSR)
-      if (typeof window !== 'undefined' && onBeat) {
-        const pulseBpm = bpm > 0 ? bpm : 82;
-        const ms = Math.max(250, Math.round(60000 / pulseBpm));
-        onBeat(0);
-        this.acapellaFallbackTimer = window.setInterval(() => {
-          if (!this.running) return;
-          this.beatCount += 1;
-          this.onBeat?.(this.beatCount);
-        }, ms);
-      }
+  start(bus: AudioBus | null): void {
+    if (typeof window === 'undefined') return;
+    const { style, bpm } = this.loop;
+    if (!bus || style === 'acapella' || bpm <= 0) {
+      if (!this.onBeat) return;
+      this.onBeat(this.beatCount++);
+      this.timerId = window.setInterval(() => this.onBeat?.(this.beatCount++), 60000 / (bpm || 80));
       return;
     }
 
-    if (normalized === 'acapella' || bpm <= 0) {
-      this.startRoomAmbience(bus);
-      if (typeof window !== 'undefined' && onBeat) {
-        onBeat(0);
-        this.acapellaFallbackTimer = window.setInterval(() => {
-          if (!this.running) return;
-          this.beatCount += 1;
-          this.onBeat?.(this.beatCount);
-        }, 750);
-      }
-      return;
-    }
-
-    const pattern = PATTERNS[normalized];
-    if (pattern.crackleGain > 0) {
-      this.startVinylBed(bus, pattern.crackleGain);
-    }
-
-    this.nextStepTime = bus.ctx.currentTime + 0.04;
-    if (typeof window !== 'undefined') {
-      this.timerId = window.setInterval(() => this.scheduler(bus), 25);
-    }
+    const now = bus.ctx.currentTime;
+    this.fadeStartedAt = now;
+    this.output = bus.ctx.createGain();
+    this.output.gain.setValueAtTime(0, now);
+    this.output.gain.linearRampToValueAtTime(1, now + CROSSFADE_SECONDS);
+    this.output.connect(bus.musicDuck);
+    this.nextStepTime = now + 0.025;
+    this.startVinylBed(bus, this.output, PATTERNS[style].crackleGain);
+    this.scheduler(bus, this.output);
+    this.timerId = window.setInterval(() => {
+      if (this.output) this.scheduler(bus, this.output);
+    }, 25);
   }
 
-  stop(): void {
-    this.running = false;
-    if (typeof window !== 'undefined') {
-      if (this.timerId !== null) {
-        window.clearInterval(this.timerId);
-        this.timerId = null;
-      }
-      if (this.acapellaFallbackTimer !== null) {
-        window.clearInterval(this.acapellaFallbackTimer);
-        this.acapellaFallbackTimer = null;
-      }
-      for (const tid of this.beatTimeoutIds) {
-        window.clearTimeout(tid);
-      }
-    }
+  stop(fade: boolean): void {
+    this.onBeat = undefined;
+    if (typeof window === 'undefined') return;
+    for (const id of this.beatTimeoutIds) window.clearTimeout(id);
     this.beatTimeoutIds.clear();
-
-    if (this.vinylSource) {
-      try {
-        this.vinylSource.stop();
-        this.vinylSource.disconnect();
-      } catch {
-        // Ignore already-stopped nodes
-      }
-      this.vinylSource = null;
+    if (fade && this.output && this.fadeOutTimer === null) {
+      fadeOut(this.output, this.fadeStartedAt);
+      this.fadeOutTimer = window.setTimeout(() => this.stop(false), CROSSFADE_SECONDS * 1000);
+      return;
     }
-    if (this.vinylGain) {
-      this.vinylGain.disconnect();
-      this.vinylGain = null;
-    }
+    if (this.timerId !== null) window.clearInterval(this.timerId);
+    if (this.fadeOutTimer !== null) window.clearTimeout(this.fadeOutTimer);
+    this.vinyl?.source.stop();
+    this.vinyl?.source.disconnect();
+    this.vinyl?.filter.disconnect();
+    this.vinyl?.gain.disconnect();
+    this.output?.disconnect();
+    this.vinyl = null;
+    this.output = null;
   }
 
-  private startVinylBed(bus: AudioBus, level: number): void {
-    const src = bus.ctx.createBufferSource();
-    src.buffer = bus.pinkNoiseBuffer;
-    src.loop = true;
+  private get stepDuration(): number {
+    return 60 / Math.max(60, Math.min(180, this.loop.bpm)) / 4;
+  }
 
-    const hp = bus.ctx.createBiquadFilter();
-    hp.type = 'bandpass';
-    hp.frequency.value = 3400;
-    hp.Q.value = 0.8;
-
+  private startVinylBed(bus: AudioBus, output: GainNode, level: number): void {
+    if (!level) return;
+    const source = bus.ctx.createBufferSource();
+    source.buffer = bus.pinkNoiseBuffer;
+    source.loop = true;
+    const filter = bus.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 3400;
+    filter.Q.value = 0.8;
     const gain = bus.ctx.createGain();
     gain.gain.value = level;
-
-    src.connect(hp).connect(gain).connect(bus.musicGain);
-    src.start();
-    this.vinylSource = src;
-    this.vinylGain = gain;
+    source.connect(filter).connect(gain).connect(output);
+    source.start();
+    this.vinyl = { source, filter, gain };
   }
 
-  private startRoomAmbience(bus: AudioBus): void {
-    const src = bus.ctx.createBufferSource();
-    src.buffer = bus.pinkNoiseBuffer;
-    src.loop = true;
+  private scheduler(bus: AudioBus, output: GainNode): void {
+    const now = bus.ctx.currentTime;
+    const sixteenthDur = this.stepDuration;
+    const pattern = PATTERNS[this.loop.style];
+    // Skip stale notes after timer throttling instead of firing a stack of past beats.
+    const missed = Math.max(0, Math.ceil((now - this.nextStepTime) / sixteenthDur));
+    this.beatCount += Math.ceil((this.stepIndex + missed) / 4) - Math.ceil(this.stepIndex / 4);
+    this.stepIndex += missed;
+    this.nextStepTime += missed * sixteenthDur;
 
-    const bp = bus.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 380;
-    bp.Q.value = 0.7;
-
-    const gain = bus.ctx.createGain();
-    gain.gain.value = 0.045;
-
-    src.connect(bp).connect(gain).connect(bus.musicGain);
-    src.start();
-    this.vinylSource = src;
-    this.vinylGain = gain;
-  }
-
-  private scheduler(bus: AudioBus): void {
-    if (!this.running) return;
-    const lookaheadSec = 0.12;
-    const safeBpm = Math.max(60, Math.min(180, this.bpm || 90));
-    const sixteenthDur = 60 / safeBpm / 4;
-    const pattern = PATTERNS[this.style];
-
-    while (this.nextStepTime < bus.ctx.currentTime + lookaheadSec) {
+    while (this.nextStepTime < now + 0.12) {
       const step = this.stepIndex % 16;
       const swingDelay = step % 2 === 1 ? sixteenthDur * pattern.swing : 0;
       const playAt = this.nextStepTime + swingDelay;
 
-      this.scheduleStep(bus, pattern, step, playAt, sixteenthDur);
+      this.scheduleStep(bus, output, pattern, step, playAt, sixteenthDur);
 
       if (step % 4 === 0 && this.onBeat && typeof window !== 'undefined') {
         const beatNumber = this.beatCount++;
         const delayMs = Math.max(0, Math.round((playAt - bus.ctx.currentTime) * 1000));
-        const cb = this.onBeat;
         const tid = window.setTimeout(() => {
           this.beatTimeoutIds.delete(tid);
-          if (this.running) cb(beatNumber);
+          this.onBeat?.(beatNumber);
         }, delayMs);
         this.beatTimeoutIds.add(tid);
       }
@@ -291,6 +278,7 @@ export class LookaheadBeatSequencer {
 
   private scheduleStep(
     bus: AudioBus,
+    output: GainNode,
     pattern: StylePattern,
     step: number,
     time: number,
@@ -298,40 +286,48 @@ export class LookaheadBeatSequencer {
   ): void {
     const kickVel = pattern.kicks[step] ?? 0;
     if (kickVel > 0) {
-      this.triggerKick(bus, time, kickVel, pattern.use808);
+      this.triggerKick(bus, output, time, kickVel, pattern.use808);
     }
 
     const snareVel = pattern.snares[step] ?? 0;
     if (snareVel > 0) {
-      this.triggerSnare(bus, time, snareVel, pattern.use808);
+      this.triggerSnare(bus, output, time, snareVel, pattern.use808);
     }
 
     const hatVel = pattern.hats[step] ?? 0;
     if (hatVel > 0) {
       if (pattern.hatRolls.includes(step)) {
-        this.triggerHat(bus, time, hatVel * 0.85, 0.03);
-        this.triggerHat(bus, time + stepDur * 0.33, hatVel * 0.7, 0.025);
-        this.triggerHat(bus, time + stepDur * 0.66, hatVel * 0.9, 0.028);
+        this.triggerHat(bus, output, time, hatVel * 0.85, 0.03);
+        this.triggerHat(bus, output, time + stepDur * 0.33, hatVel * 0.7, 0.025);
+        this.triggerHat(bus, output, time + stepDur * 0.66, hatVel * 0.9, 0.028);
       } else {
-        this.triggerHat(bus, time, hatVel, 0.045);
+        this.triggerHat(bus, output, time, hatVel, 0.045);
       }
     }
 
+    const mix = this.loop.venue ? VENUE_MIXES[this.loop.venue] : undefined;
+    const pitch = mix ? 2 ** (mix.transpose / 12) : 1;
     const bassFreq = pattern.bassNotes[step];
     if (bassFreq) {
-      this.triggerBass(bus, time, bassFreq, pattern.use808 ? stepDur * 3.4 : stepDur * 2.1, pattern.use808);
+      this.triggerBass(bus, output, time, bassFreq * pitch, pattern.use808 ? stepDur * 3.4 : stepDur * 2.1, pattern.use808);
     }
 
     const chordIdx = pattern.chordSteps.indexOf(step);
     if (chordIdx !== -1) {
-      const chord = pattern.chordNotes[chordIdx % pattern.chordNotes.length];
-      if (chord) {
-        this.triggerRhodesStab(bus, time, chord, stepDur * 3.8);
-      }
+      const chord = pattern.chordNotes[chordIdx]!;
+      this.triggerRhodesStab(bus, output, time, chord, stepDur * 3.8, pitch, mix?.cutoff ?? 1650);
+    }
+
+    if (mix && (mix.accent as readonly number[]).includes(step)) {
+      this.triggerPluck(bus, output, time, mix.accentPitch, 0.035, 0.12);
+    }
+    if (this.loop.style === 'title') {
+      const note = TITLE_MELODY.find(([index]) => index === this.stepIndex % 32);
+      if (note) this.triggerPluck(bus, output, time, note[1], 0.09, stepDur * 1.8);
     }
   }
 
-  private triggerKick(bus: AudioBus, time: number, vel: number, is808: boolean): void {
+  private triggerKick(bus: AudioBus, output: GainNode, time: number, vel: number, is808: boolean): void {
     const osc = bus.ctx.createOscillator();
     const gain = bus.ctx.createGain();
     const shaper = bus.ctx.createWaveShaper();
@@ -346,12 +342,12 @@ export class LookaheadBeatSequencer {
     gain.gain.linearRampToValueAtTime(peak, time + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, time + (is808 ? 0.36 : 0.19));
 
-    osc.connect(shaper).connect(gain).connect(bus.musicGain);
+    osc.connect(shaper).connect(gain).connect(output);
     osc.start(time);
     osc.stop(time + (is808 ? 0.38 : 0.21));
   }
 
-  private triggerSnare(bus: AudioBus, time: number, vel: number, crispClap: boolean): void {
+  private triggerSnare(bus: AudioBus, output: GainNode, time: number, vel: number, crispClap: boolean): void {
     // Noise snap
     const noise = bus.ctx.createBufferSource();
     noise.buffer = bus.noiseBuffer;
@@ -365,7 +361,7 @@ export class LookaheadBeatSequencer {
     noiseGain.gain.setValueAtTime(0.32 * vel, time);
     noiseGain.gain.exponentialRampToValueAtTime(0.001, time + (crispClap ? 0.16 : 0.13));
 
-    noise.connect(filter).connect(noiseGain).connect(bus.musicGain);
+    noise.connect(filter).connect(noiseGain).connect(output);
     noise.start(time);
     noise.stop(time + 0.18);
 
@@ -379,12 +375,12 @@ export class LookaheadBeatSequencer {
     bodyGain.gain.setValueAtTime(0.24 * vel, time);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.09);
 
-    body.connect(bodyGain).connect(bus.musicGain);
+    body.connect(bodyGain).connect(output);
     body.start(time);
     body.stop(time + 0.1);
   }
 
-  private triggerHat(bus: AudioBus, time: number, vel: number, dur: number): void {
+  private triggerHat(bus: AudioBus, output: GainNode, time: number, vel: number, dur: number): void {
     const noise = bus.ctx.createBufferSource();
     noise.buffer = bus.noiseBuffer;
 
@@ -396,13 +392,14 @@ export class LookaheadBeatSequencer {
     gain.gain.setValueAtTime(0.11 * vel, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
-    noise.connect(hp).connect(gain).connect(bus.musicGain);
+    noise.connect(hp).connect(gain).connect(output);
     noise.start(time);
     noise.stop(time + dur + 0.01);
   }
 
   private triggerBass(
     bus: AudioBus,
+    output: GainNode,
     time: number,
     freq: number,
     dur: number,
@@ -411,7 +408,7 @@ export class LookaheadBeatSequencer {
     const osc = bus.ctx.createOscillator();
     osc.type = is808 ? 'sine' : 'triangle';
     osc.frequency.setValueAtTime(freq, time);
-    if (is808 && this.style === 'drill') {
+    if (is808 && this.loop.style === 'drill') {
       // Iconic UK/Pinoy drill 808 slide tail
       osc.frequency.exponentialRampToValueAtTime(freq * 1.18, time + dur * 0.6);
     }
@@ -425,36 +422,77 @@ export class LookaheadBeatSequencer {
     gain.gain.linearRampToValueAtTime(is808 ? 0.34 : 0.25, time + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
-    osc.connect(lp).connect(gain).connect(bus.musicGain);
+    osc.connect(lp).connect(gain).connect(output);
     osc.start(time);
     osc.stop(time + dur + 0.02);
   }
 
   private triggerRhodesStab(
     bus: AudioBus,
+    output: GainNode,
     time: number,
     freqs: readonly number[],
     dur: number,
+    pitch: number,
+    cutoff: number,
   ): void {
     const lp = bus.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1650, time);
-    lp.frequency.exponentialRampToValueAtTime(620, time + dur);
+    lp.frequency.setValueAtTime(cutoff, time);
+    lp.frequency.exponentialRampToValueAtTime(cutoff * 0.38, time + dur);
 
     const gain = bus.ctx.createGain();
     gain.gain.setValueAtTime(0.001, time);
     gain.gain.linearRampToValueAtTime(0.09, time + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
-    lp.connect(gain).connect(bus.musicGain);
+    lp.connect(gain).connect(output);
 
     for (const f of freqs) {
       const osc = bus.ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, time);
+      osc.frequency.setValueAtTime(f * pitch, time);
       osc.connect(lp);
       osc.start(time);
       osc.stop(time + dur + 0.02);
     }
+  }
+
+  private triggerPluck(bus: AudioBus, output: GainNode, time: number, hz: number, level: number, duration: number): void {
+    const oscillator = bus.ctx.createOscillator();
+    const gain = bus.ctx.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.value = hz;
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    oscillator.connect(gain).connect(output);
+    oscillator.start(time);
+    oscillator.stop(time + duration);
+  }
+}
+
+export function fadeOut(output: GainNode, fadeStartedAt: number): void {
+  const now = output.context.currentTime;
+  const level = Math.max(0, Math.min(1, (now - fadeStartedAt) / CROSSFADE_SECONDS));
+  output.gain.cancelScheduledValues(now);
+  output.gain.setValueAtTime(level, now);
+  output.gain.linearRampToValueAtTime(0, now + CROSSFADE_SECONDS);
+}
+
+export function playMusicPreview(bus: AudioBus): void {
+  const now = bus.ctx.currentTime;
+  for (const [step, hz] of TITLE_MELODY.slice(0, 5)) {
+    const start = now + step * 0.105;
+    const oscillator = bus.ctx.createOscillator();
+    const gain = bus.ctx.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.value = hz;
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.21, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
+    oscillator.connect(gain).connect(bus.musicGain);
+    oscillator.start(start);
+    oscillator.stop(start + 0.23);
   }
 }

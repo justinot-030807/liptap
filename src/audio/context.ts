@@ -1,10 +1,13 @@
 import type { Settings } from '@/types/game';
+import { createRng, hashSeed } from '@/lib/rng';
 
 export interface AudioBus {
   ctx: AudioContext;
   musicGain: GainNode;
   sfxGain: GainNode;
+  ambienceGain: GainNode;
   masterGain: GainNode;
+  musicDuck: GainNode;
   noiseBuffer: AudioBuffer;
   pinkNoiseBuffer: AudioBuffer;
   saturationCurve: Float32Array<ArrayBuffer>;
@@ -12,19 +15,14 @@ export interface AudioBus {
 
 let bus: AudioBus | null = null;
 
-let currentSettings: Settings = {
-  musicVolume: 0.65,
-  sfxVolume: 0.85,
-  muted: false,
-  textSpeed: 'normal',
-  reducedMotion: false,
-  autosave: true,
-  autosaveEveryWeeks: 4,
-  showTutorialTips: true,
-};
+type SaveMix = Pick<Settings, 'musicVolume' | 'sfxVolume' | 'muted'>;
+
+let currentSettings: SaveMix = { musicVolume: 0.65, sfxVolume: 0.85, muted: false };
+let ambienceVolume = 0.55;
+let backgroundMuted = false;
+let duckUntil = 0;
 
 function getAudioContextConstructor(): typeof AudioContext | null {
-  if (typeof window === 'undefined' && typeof globalThis === 'undefined') return null;
   const g = globalThis as unknown as {
     AudioContext?: typeof AudioContext;
     webkitAudioContext?: typeof AudioContext;
@@ -40,6 +38,7 @@ function createNoiseBuffer(ctx: AudioContext, seconds: number, pink: boolean): A
   const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
   const buf = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buf.getChannelData(0);
+  const rng = createRng(hashSeed(pink ? 'audio:pink-noise' : 'audio:white-noise'));
   let b0 = 0;
   let b1 = 0;
   let b2 = 0;
@@ -49,7 +48,7 @@ function createNoiseBuffer(ctx: AudioContext, seconds: number, pink: boolean): A
   let b6 = 0;
 
   for (let i = 0; i < length; i++) {
-    const white = Math.random() * 2 - 1;
+    const white = rng.float(-1, 1);
     if (!pink) {
       data[i] = white;
     } else {
@@ -79,16 +78,26 @@ function createSoftClipCurve(): Float32Array<ArrayBuffer> {
 
 function syncGains(target: AudioBus): void {
   const now = target.ctx.currentTime;
-  const musicVol = currentSettings.muted ? 0 : Math.max(0, Math.min(1, currentSettings.musicVolume));
-  const sfxVol = currentSettings.muted ? 0 : Math.max(0, Math.min(1, currentSettings.sfxVolume));
-
-  target.masterGain.gain.setTargetAtTime(currentSettings.muted ? 0 : 1, now, 0.015);
-  target.musicGain.gain.setTargetAtTime(musicVol * 0.72, now, 0.02);
-  target.sfxGain.gain.setTargetAtTime(sfxVol * 0.9, now, 0.015);
+  target.masterGain.gain.setTargetAtTime(isAudioMuted() ? 0 : 0.9, now, 0.012);
+  target.musicGain.gain.setTargetAtTime(clampVolume(currentSettings.musicVolume) * 0.72, now, 0.02);
+  target.sfxGain.gain.setTargetAtTime(clampVolume(currentSettings.sfxVolume) * 0.85, now, 0.015);
+  target.ambienceGain.gain.setTargetAtTime(ambienceVolume * 0.75, now, 0.025);
 }
 
-/** Lazily initialize the shared Web Audio graph (safe no-op in jsdom/SSR). */
-export function ensureAudioBus(): AudioBus | null {
+function clampVolume(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+export function isAudioMuted(): boolean {
+  return currentSettings.muted || backgroundMuted;
+}
+
+/** This accessor never creates or resumes an audio context. */
+export function getAudioBus(): AudioBus | null {
+  return bus;
+}
+
+function createAudioBus(): AudioBus | null {
   if (bus) return bus;
   const Ctor = getAudioContextConstructor();
   if (!Ctor) return null;
@@ -96,26 +105,35 @@ export function ensureAudioBus(): AudioBus | null {
   try {
     const ctx = new Ctor();
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -10;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 4;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.14;
+    compressor.threshold.value = -8;
+    compressor.knee.value = 5;
+    compressor.ratio.value = 16;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.12;
 
     const masterGain = ctx.createGain();
+    masterGain.gain.value = 0;
     const musicGain = ctx.createGain();
     const sfxGain = ctx.createGain();
+    const ambienceGain = ctx.createGain();
+    const musicDuck = ctx.createGain();
 
-    musicGain.connect(compressor);
+    musicDuck.connect(musicGain).connect(compressor);
     sfxGain.connect(compressor);
-    compressor.connect(masterGain);
+    ambienceGain.connect(compressor);
+    const limiter = ctx.createWaveShaper();
+    limiter.curve = Float32Array.from({ length: 257 }, (_, i) =>
+      Math.max(-0.96, Math.min(0.96, i / 128 - 1)));
+    compressor.connect(limiter).connect(masterGain);
     masterGain.connect(ctx.destination);
 
     bus = {
       ctx,
       musicGain,
       sfxGain,
+      ambienceGain,
       masterGain,
+      musicDuck,
       noiseBuffer: createNoiseBuffer(ctx, 1.5, false),
       pinkNoiseBuffer: createNoiseBuffer(ctx, 2.0, true),
       saturationCurve: createSoftClipCurve(),
@@ -127,25 +145,51 @@ export function ensureAudioBus(): AudioBus | null {
   }
 }
 
-export async function unlockSharedAudio(): Promise<void> {
-  const b = ensureAudioBus();
-  if (!b) return;
-  if (b.ctx.state === 'suspended') {
+/** Call from a trusted input handler so Safari and mobile browsers allow resume. */
+export async function unlockSharedAudio(): Promise<boolean> {
+  const b = createAudioBus();
+  if (!b) return false;
+  if (b.ctx.state !== 'running') {
     try {
       await b.ctx.resume();
     } catch {
-      // Ignore autoplay blocks until next direct user gesture
+      return false;
     }
   }
+  return b.ctx.state === 'running';
 }
 
-export function updateAudioSettings(settings: Settings): void {
-  currentSettings = { ...settings };
-  if (bus) {
-    syncGains(bus);
-  }
+export function updateAudioSettings(settings: SaveMix): void {
+  const { musicVolume, sfxVolume, muted } = settings;
+  if (musicVolume === currentSettings.musicVolume && sfxVolume === currentSettings.sfxVolume
+      && muted === currentSettings.muted) return;
+  currentSettings = { musicVolume, sfxVolume, muted };
+  if (bus) syncGains(bus);
 }
 
-export function getAudioSettings(): Settings {
+export function updateAmbienceVolume(volume: number): void {
+  const next = clampVolume(volume);
+  if (next === ambienceVolume) return;
+  ambienceVolume = next;
+  if (bus) syncGains(bus);
+}
+
+export function setBackgroundMuted(muted: boolean): void {
+  if (backgroundMuted === muted) return;
+  backgroundMuted = muted;
+  if (bus) syncGains(bus);
+}
+
+export function duckMusic(duration: number): void {
+  if (!bus) return;
+  const now = bus.ctx.currentTime;
+  const gain = bus.musicDuck.gain;
+  duckUntil = Math.max(duckUntil, now + duration);
+  gain.cancelScheduledValues(now);
+  gain.setTargetAtTime(0.28, now, 0.018);
+  gain.setTargetAtTime(1, duckUntil, 0.09);
+}
+
+export function getAudioSettings(): SaveMix {
   return currentSettings;
 }

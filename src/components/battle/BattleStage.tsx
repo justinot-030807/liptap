@@ -285,14 +285,16 @@ export function BattleStage({
   const currentBeatId = battle?.setup.beatIds[currentRoundIdx];
   const cue = manualTiming && !replayResult ? getBattleTimingCue(battle) : undefined;
   const timingActive = Boolean(cue);
+  const recordedBeat = battle?.rounds.find(({ number }) => number === battle.currentRound)?.beat;
   const currentBeat = useMemo(() => {
+    if (recordedBeat) return recordedBeat;
     if (!currentBeatId) return BEATS[0];
     return (
       getBeatById(currentBeatId) ??
       BEATS.find((b) => b.id === currentBeatId) ??
       BEATS[0]
     );
-  }, [currentBeatId]);
+  }, [currentBeatId, recordedBeat]);
 
   useEffect(() => {
     const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -309,6 +311,14 @@ export function BattleStage({
       getVenueById(battle.setup.venueId) ?? VENUES_BY_ID[battle.setup.venueId]
     );
   }, [battle]);
+  const venueBackdrop = venue?.backdrop ?? 'court';
+  const unrevealedHype = battle?.log
+    .slice(battle.playbackCursor)
+    .reduce((sum, ev) => sum + ev.hypeDelta, 0) ?? 0;
+  const displayedCrowdHype = Math.max(
+    -100,
+    Math.min(100, Math.round((battle?.crowdHype ?? 0) - unrevealedHype)),
+  );
 
   // Reset tracking when a new battle starts
   useEffect(() => {
@@ -324,20 +334,36 @@ export function BattleStage({
     }
   }, [battle?.setup.id, battle?.playbackCursor]);
 
-  // Stop beat when stage unmounts or exits playing phase
+  const battleId = battle?.setup.id;
+  const round = battle?.currentRound;
+  const phase = battle?.phase;
+  const { style: beatStyle, bpm: beatBpm } = currentBeat;
+  const onBeat = useCallback((index: number) => {
+    beatStartedAt.current = performance.now();
+    setBeatPhase(index);
+  }, []);
+
   useEffect(() => {
-    if (!battle || battle.phase !== 'round_playing' || playbackPaused) {
-      audioEngine.stopBeat();
+    audioEngine.setCrowdHype(displayedCrowdHype);
+  }, [displayedCrowdHype]);
+
+  useEffect(() => {
+    if (!battleId) {
+      audioEngine.setBattleScene(null);
       return;
     }
-    audioEngine.startBeat(currentBeat.style, currentBeat.bpm, (idx) => {
-      beatStartedAt.current = performance.now();
-      setBeatPhase(idx);
+    const music = phase === 'prep' || phase === 'choose_tactic' ? 'prebattle'
+      : phase === 'round_playing' && !playbackPaused ? 'battle'
+      : 'quiet';
+    audioEngine.setBattleScene({
+      venue: venueBackdrop,
+      music,
+      roundKey: `${battleId}:${round}:${beatStyle}:${beatBpm}:${venueBackdrop}`,
+      beat: { style: beatStyle, bpm: beatBpm, venue: venueBackdrop },
+      onBeat,
     });
-    return () => {
-      audioEngine.stopBeat();
-    };
-  }, [battle?.setup.id, battle?.phase, battle?.currentRound, currentBeat, playbackPaused]);
+  }, [battleId, round, phase, venueBackdrop, beatStyle, beatBpm, playbackPaused, onBeat]);
+  useEffect(() => () => audioEngine.setBattleScene(null), []);
 
   const advance = useCallback(() => {
     if (replayResult) setReplayCursor((cursor) => Math.min(replayLog.length, cursor + 1));
@@ -373,20 +399,16 @@ export function BattleStage({
 
     for (const ev of newlyRevealed) {
       switch (ev.kind) {
+        case 'host_call':
         case 'round_start':
-          audioEngine.playSfx('round_bell');
-          break;
         case 'time_call':
-          audioEngine.playSfx('airhorn');
+        case 'choke':
+        case 'punchline':
+        case 'verdict':
+          audioEngine.playBattleCue(ev.kind, ev.impact);
           break;
         case 'rebuttal':
           audioEngine.playSfx('scratch');
-          break;
-        case 'choke':
-          audioEngine.playSfx('choke');
-          break;
-        case 'punchline':
-          audioEngine.playSfx(ev.impact >= 0.7 ? 'crowd_roar' : 'crowd_pop');
           break;
         case 'crowd': {
           const isBoo =
@@ -401,9 +423,6 @@ export function BattleStage({
           }
           break;
         }
-        case 'verdict':
-          audioEngine.stopBeat();
-          break;
         default:
           break;
       }
@@ -447,7 +466,6 @@ export function BattleStage({
   const handleFinishBattle = useCallback(() => {
     setErrorMsg(null);
     void audioEngine.unlock();
-    audioEngine.stopBeat();
     const res = actions.finishBattle();
     if (!res.ok) {
       setErrorMsg(res.message);
@@ -455,7 +473,9 @@ export function BattleStage({
     }
     const result = res.value;
     const playerWon = result.setup.sides[result.verdict.winner].isPlayer;
+    audioEngine.playBattleCue('verdict', 0);
     audioEngine.playSfx(playerWon ? 'trophy' : 'crowd_boo');
+    if (playerWon) audioEngine.playWinHaptic();
     setCompletedResult(result);
     onComplete?.(result);
   }, [actions, onComplete]);
@@ -552,13 +572,6 @@ export function BattleStage({
   const playerMcs = player.side === 'A' ? sideAMcs : sideBMcs;
 
   const revealedEvents = battle.log.slice(0, battle.playbackCursor);
-  const unrevealedHype = battle.log
-    .slice(battle.playbackCursor)
-    .reduce((sum, ev) => sum + ev.hypeDelta, 0);
-  const displayedCrowdHype = Math.max(
-    -100,
-    Math.min(100, Math.round(battle.crowdHype - unrevealedHype)),
-  );
   const latestEvent = revealedEvents[revealedEvents.length - 1];
   const currentRoundObj = battle.rounds.find(
     (r) => r.number === (latestEvent?.round ?? battle.currentRound),

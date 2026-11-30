@@ -32,7 +32,7 @@ All third-party assets and audio libraries integrated into **LIPTAP: Battle Rap 
 
 ### SFX Kit (`wyzowl/sfx-kit`)
 - **Source:** [`wyzowl/sfx-kit`](https://github.com/wyzowl/sfx-kit)
-- **Location:** `public/assets/sfx/` (`crowd-roar.wav`, `crowd-pop.wav`, `popper.wav`, `808-short.wav`, `808-medium.wav`, `boom-hit.wav`, `cash-register.wav`, `coin-drop.wav`, `deflate.wav`, `alert.wav`, `fanfare.wav`, `sparkle.wav`)
+- **Location:** `public/assets/sfx/` (`popper.wav`, `808-short.wav`, `808-medium.wav`, `cash-register.wav`, `coin-drop.wav`, `deflate.wav`, `alert.wav`, `fanfare.wav`, `sparkle.wav`). LIPTAP downsampled these clips to mono PCM.
 - **License:** **CC0 1.0 Universal** (Public Domain Dedication)
 
 ### Kenney — Interface Sounds
@@ -40,6 +40,10 @@ All third-party assets and audio libraries integrated into **LIPTAP: Battle Rap 
 - **Location:** `public/assets/sfx/` (`click.wav`, `round-bell.wav`, `confirm.wav`, `error.wav`, `scratch.wav`)
 - **License:** **CC0 1.0 Universal** (Public Domain Dedication)
 - **Attribution:** Created by Kenney (`www.kenney.nl`).
+- LIPTAP downsampled `confirm.wav` to mono PCM.
+
+### Original LIPTAP sound
+- `crowd-roar.wav`, `crowd-pop.wav`, and `boom-hit.wav` are synthesized replacements generated with LIPTAP's deterministic RNG. The music and venue ambience are synthesized by the Web Audio engine.
 
 ### ZzFX
 - **Source:** [`KilledByAPixel/ZzFX`](https://github.com/KilledByAPixel/ZzFX) (`zzfx@1.4.0`)
