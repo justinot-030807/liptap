@@ -4,12 +4,15 @@ import type { GameState } from '@/types/game';
 import {
   advancePlayback,
   chooseTactic,
+  enterBattle,
   finishBattle,
   scheduleShowcase,
   simulateBattle,
   skipRound,
+  spendBattlePrep,
   startBattle,
   startGrudgeMatch,
+  submitBattleTiming,
 } from './battle';
 import {
   advanceSimulationTicks,
@@ -209,14 +212,23 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
           scheduleShowcase(draft, sideA, sideB, venueId, format),
         ),
 
-      startBattle: (setup) =>
-        runWithDraft((draft) => startBattle(draft, setup)),
+      startBattle: (setup, prepare) =>
+        runWithDraft((draft) => startBattle(draft, setup, prepare)),
 
       startGrudgeMatch: (mcId, rivalId, venueId) =>
-        runWithDraft((draft) => startGrudgeMatch(draft, mcId, rivalId, venueId)),
+        runWithDraft((draft) => startGrudgeMatch(draft, mcId, rivalId, venueId, true)),
+
+      spendBattlePrep: (choice) =>
+        runWithDraft((draft, feed) => spendBattlePrep(draft, choice, feed)),
+
+      enterBattle: () =>
+        runWithDraft(enterBattle),
 
       chooseTactic: (tactic) =>
         runWithDraft((draft) => chooseTactic(draft, tactic)),
+
+      submitBattleTiming: (input) =>
+        runWithDraft((draft) => submitBattleTiming(draft, input)),
 
       advancePlayback: (events = 1) => {
         mutateDraft((draft) => {

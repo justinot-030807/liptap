@@ -1,29 +1,42 @@
 import {
   BEATS,
   JUDGES,
+  PEN_PREP,
+  PEN_PREP_LIMIT,
+  TACTICS,
   VENUES_BY_ID,
   VIDEO_TITLE_TEMPLATES,
 } from '@/data';
-import { createRng, hashSeed } from '@/lib/rng';
+import { hashSeed } from '@/lib/rng';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import {
   BATTLE_ROUNDS,
+  TICKS_PER_WEEK,
   type BattleFormat,
+  type BattlePrepChoice,
   type BattleResult,
   type BattleSetup,
   type BattleTactic,
+  type BattleState,
+  type BattleTimingInput,
   type GameState,
   type ID,
   type MC,
   type RoundNumber,
+  type Side,
   type ViralVideo,
 } from '@/types/game';
 import {
   chooseAiTactic,
   generateBattleRound,
-  scoreBattleRounds,
+  getBattleReplay,
+  getBattleRoundBeat,
+  judgeBattle,
+  recordTeamChemistry,
+  roundRng,
   simulateBattlePure,
 } from './battleSim';
+import { advanceSimulationTicks } from './clock';
 import {
   getShowcaseGrudge,
   GRUDGE_PURSE_MULTIPLIER,
@@ -171,17 +184,18 @@ export function scheduleShowcase(
   });
 }
 
-export function startGrudgeMatch(state: GameState, mcId: ID, rivalId: ID, venueId: ID): ActionResult {
+export function startGrudgeMatch(state: GameState, mcId: ID, rivalId: ID, venueId: ID, prepare = false): ActionResult {
   if (!getShowcaseGrudge(state, [mcId], [rivalId])) {
     return err('invalid_state', 'Hindi pa sapat ang init para sa Grudge Match.');
   }
   const booking = scheduleShowcase(state, [mcId], [rivalId], venueId, '1v1');
-  return booking.ok ? startBattle(state, booking.value) : booking;
+  return booking.ok ? startBattle(state, booking.value, prepare) : booking;
 }
 
 export function startBattle(
   state: GameState,
   setup: BattleSetup,
+  prepare = false,
 ): ActionResult {
   if (state.battles.live !== null) {
     return err('busy', 'May kasalukuyang battle pang nagaganap!');
@@ -247,7 +261,7 @@ export function startBattle(
 
   state.battles.live = {
     setup: liveSetup,
-    phase: 'choose_tactic',
+    phase: prepare ? 'prep' : 'choose_tactic',
     currentRound: 1,
     crowdHype: startingHype,
     stamina,
@@ -258,6 +272,43 @@ export function startBattle(
   };
 
   return okVoid();
+}
+
+export function spendBattlePrep(
+  state: GameState,
+  choice: BattlePrepChoice,
+  feed: GameFeedEvent[],
+): ActionResult {
+  const live = state.battles.live;
+  if (live?.phase !== 'prep') return err('invalid_state', 'Prep is only available before Round 1.');
+  const prep = live.setup.penPrep ?? [];
+  if (!Object.hasOwn(PEN_PREP, choice) || prep.includes(choice)) {
+    return err('invalid_input', 'Choose an unused prep activity.');
+  }
+  if (prep.length >= PEN_PREP_LIMIT) return err('limit_reached', 'All prep days are used.');
+
+  const ticksAfterDays = (days: number) => Math.floor(days * TICKS_PER_WEEK / 7);
+  advanceSimulationTicks(state, ticksAfterDays(prep.length + 1) - ticksAfterDays(prep.length), feed, true);
+  live.setup.penPrep = [...prep, choice];
+  live.setup.date = { ...state.clock.date };
+  for (const side of [live.setup.sides.A, live.setup.sides.B]) {
+    for (const id of side.mcIds) {
+      const mc = state.mcs[id];
+      if (mc) live.stamina[id] = Math.round(60 + 40 * (mc.maxEnergy > 0 ? mc.energy / mc.maxEnergy : 1));
+    }
+  }
+  return okVoid();
+}
+
+export function enterBattle(state: GameState): ActionResult {
+  const live = state.battles.live;
+  if (live?.phase !== 'prep') return err('invalid_state', 'There is no matchup in prep.');
+  live.phase = 'choose_tactic';
+  return okVoid();
+}
+
+function playerSide(setup: BattleSetup): Side {
+  return setup.sides.B.isPlayer && !setup.sides.A.isPlayer ? 'B' : 'A';
 }
 
 export function chooseTactic(
@@ -271,47 +322,115 @@ export function chooseTactic(
   if (live.phase !== 'choose_tactic') {
     return err('invalid_state', 'Hindi pa oras pumili ng tactic.');
   }
-
-  const roundNum = live.currentRound;
-  const beatId = live.setup.beatIds[roundNum - 1] ?? BEATS[0]!.id;
-  const beat = BEATS.find((b) => b.id === beatId) ?? BEATS[0]!;
-
-  const rng = createRng(
-    hashSeed(`${live.setup.seed}:r${roundNum}:${tactic}`),
-  );
-
-  const sideBMcs = live.setup.sides.B.mcIds
-    .map((id) => state.mcs[id])
-    .filter((m): m is MC => Boolean(m));
-  const aiTactic = chooseAiTactic(sideBMcs, beat, roundNum, rng, state);
-
-  const usedBarIds = new Set<ID>();
-  for (const prev of live.rounds) {
-    for (const ev of prev.events) {
-      usedBarIds.add(ev.text);
-    }
+  if (!Object.hasOwn(TACTICS, tactic) || (TACTICS[tactic].teamOnly && live.setup.format !== '2v2')) {
+    return err('invalid_input', 'That tactic is unavailable in this battle format.');
   }
 
-  const startSeq = live.log.length;
-  const gen = generateBattleRound({
+  const roundNum = live.currentRound;
+  const beat = getBattleRoundBeat(live.setup, roundNum);
+  const player = playerSide(live.setup);
+  const opponent = player === 'A' ? 'B' : 'A';
+
+  const opponentMcs = live.setup.sides[opponent].mcIds
+    .map((id) => state.mcs[id])
+    .filter((m): m is MC => Boolean(m));
+  const aiTactic = chooseAiTactic(opponentMcs, beat, roundNum,
+    roundRng(live.setup, roundNum, opponent), state, live.setup.format === '2v2');
+  const tactics = player === 'A' ? { A: tactic, B: aiTactic } : { A: aiTactic, B: tactic };
+
+  const usedBarIds = live.log.flatMap(({ barId }) => barId ? [barId] : []);
+  const generate = (staminaMap: BattleState['stamina'], missedPunch = false) => generateBattleRound({
     state,
     setup: live.setup,
     roundNumber: roundNum,
     beat,
-    tactics: { A: tactic, B: aiTactic },
-    staminaMap: live.stamina,
+    tactics,
+    staminaMap,
     currentCrowdHype: live.crowdHype,
-    startSeq,
-    usedBarIds,
-    rng,
+    startSeq: live.log.length,
+    usedBarIds: new Set(usedBarIds),
+    rng: roundRng(live.setup, roundNum, 'performance'),
+    missedPunch,
+    previousOpponentTactic: live.rounds.at(-1)?.performances[opponent].tactic,
   });
+  const staminaBefore = { ...live.stamina };
+  const gen = generate(live.stamina);
+  live.timing = { resolved: {} };
+  if (gen.round.events.some((event) => event.timingCue === 'punchline')) {
+    const missRound = generate(staminaBefore, true).round;
+    if (missRound.performances[player].choke !== gen.round.performances[player].choke) {
+      live.timing.missRound = missRound;
+    }
+  }
 
   live.rounds.push(gen.round);
   live.log.push(...gen.round.events);
   live.crowdHype = gen.round.hypeAfter;
-  live.pendingTactics = { A: tactic, B: aiTactic };
+  live.pendingTactics = tactics;
   live.phase = 'round_playing';
 
+  return okVoid();
+}
+
+export function getBattleTimingCue(live?: BattleState | null) {
+  if (live?.phase !== 'round_playing' || !live.timing) return undefined;
+  const event = live.log[live.playbackCursor - 1];
+  const kind = event?.timingCue;
+  return kind && !live.timing.resolved[kind] ? { kind, event } : undefined;
+}
+
+export function submitBattleTiming(state: GameState, input: BattleTimingInput): ActionResult {
+  const live = state.battles.live;
+  const cue = getBattleTimingCue(live);
+  const round = live?.rounds.at(-1);
+  if (!live?.timing || !cue || !round) return err('invalid_state', 'There is no open timing window.');
+  live.timing.resolved[cue.kind] = input;
+
+  const player = playerSide(live.setup);
+  const opponent = player === 'A' ? 'B' : 'A';
+  const punchBoost = 1.06;
+  const rebuttalBoost = live.currentRound === 3 && live.setup.penPrep?.includes('rebuttals') ? 1.1 : 1.07;
+  const applyMultiplier = (multiplier: number) => {
+    const performance = round.performances[player];
+    performance.score = Math.round(performance.score * multiplier * 10) / 10;
+  };
+  const cueIndex = round.events.findIndex(({ id }) => id === cue.event.id);
+  if (input === 'hit' && cue.kind === 'punchline') {
+    applyMultiplier(punchBoost);
+    const punchline = round.events.find((event) => event.kind === 'punchline' && event.side === player);
+    if (punchline) punchline.popup = 'On beat!';
+  } else if (input === 'miss' && cue.kind === 'punchline' && live.timing.missRound) {
+    const alternate = live.timing.missRound;
+    const alternateIndex = alternate.events.findIndex(({ id }) => id === cue.event.id);
+    round.events.splice(cueIndex + 1, Infinity, ...alternate.events.slice(alternateIndex + 1));
+    round.performances[player] = alternate.performances[player];
+    round.hypeAfter = alternate.hypeAfter;
+    live.crowdHype = alternate.hypeAfter;
+    if (live.timing.resolved.rebuttal === 'hit') applyMultiplier(rebuttalBoost);
+  } else if (input === 'hit' && cue.kind === 'rebuttal') {
+    applyMultiplier(rebuttalBoost);
+    const opposingTactic = TACTICS[round.performances[opponent].tactic].name;
+    round.events.splice(cueIndex + 1, 0, {
+      id: `${cue.event.id}-flip`,
+      round: round.number,
+      seq: 0,
+      beat: 0,
+      kind: 'rebuttal',
+      side: player,
+      mcId: live.setup.sides[player].mcIds[0],
+      text: `${live.setup.sides[opponent].displayName}, kabisado na namin ’yang ${opposingTactic}. Salamat sa setup, amin na ang sagot.`,
+      popup: 'Live flip!',
+      hypeDelta: 0,
+      impact: 0.8,
+    });
+  }
+  if (cue.kind === 'punchline') delete live.timing.missRound;
+  const startSeq = round.events[0]!.seq;
+  round.events.forEach((event, index) => {
+    event.seq = startSeq + index;
+    event.beat = index * 4;
+  });
+  live.log.splice(startSeq, Infinity, ...round.events);
   return okVoid();
 }
 
@@ -319,11 +438,14 @@ export function advancePlayback(state: GameState, events = 1): void {
   const live = state.battles.live;
   if (!live || live.phase !== 'round_playing') return;
 
-  const step = Math.max(1, Math.floor(events));
+  const step = Number.isFinite(events) ? Math.max(1, Math.floor(events)) : live.log.length;
+  // Direct playback callers automatically pass any unused timing cue at baseline.
+  if (getBattleTimingCue(live)) submitBattleTiming(state, 'skip');
   live.playbackCursor = Math.min(live.log.length, live.playbackCursor + step);
 
   if (live.playbackCursor >= live.log.length) {
-    if (live.currentRound < BATTLE_ROUNDS) {
+    delete live.timing;
+    if (live.currentRound < BATTLE_ROUNDS || judgeBattle(live.setup, live.rounds).needsOvertime) {
       live.currentRound = (live.currentRound + 1) as RoundNumber;
       live.pendingTactics = {};
       live.phase = 'choose_tactic';
@@ -338,22 +460,13 @@ export function skipRound(state: GameState): void {
   if (!live) return;
 
   if (live.phase === 'choose_tactic') {
-    const leadId = live.setup.sides.A.mcIds[0];
+    const leadId = live.setup.sides[playerSide(live.setup)].mcIds[0];
     const leadMc = leadId ? state.mcs[leadId] : undefined;
     const fallbackTactic = leadMc?.signatureTactic ?? 'haymaker';
     chooseTactic(state, fallbackTactic);
   }
 
-  if (live.phase === 'round_playing') {
-    live.playbackCursor = live.log.length;
-    if (live.currentRound < BATTLE_ROUNDS) {
-      live.currentRound = (live.currentRound + 1) as RoundNumber;
-      live.pendingTactics = {};
-      live.phase = 'choose_tactic';
-    } else {
-      live.phase = 'judging';
-    }
-  }
+  if (live.phase === 'round_playing') advancePlayback(state, live.log.length);
 }
 
 function createViralVideo(
@@ -485,15 +598,14 @@ export function finishBattle(
   if (!live) {
     return err('invalid_state', 'Walang active na battle na tatapusin.');
   }
-  if (live.rounds.length < BATTLE_ROUNDS) {
+  if (live.phase !== 'judging') {
     return err(
       'invalid_state',
       'Hindi pa tapos ang tatlong rounds ng battle.',
     );
   }
 
-  const rng = createRng(hashSeed(`${live.setup.seed}:judging`));
-  const scored = scoreBattleRounds(live.setup, live.rounds, rng);
+  const scored = judgeBattle(live.setup, live.rounds);
   const venue = VENUES_BY_ID[live.setup.venueId];
   const tier = venue?.tier ?? 1;
   const managerSkill = getStaffSkillSum(state, 'manager');
@@ -604,11 +716,13 @@ export function finishBattle(
       labelFame: labelFameGain,
     },
     videoId,
+    replay: getBattleReplay(live.rounds),
   };
 
   state.battles.results[result.id] = result;
   state.battles.history.unshift(result.id);
   state.battles.live = null;
+  recordTeamChemistry(state, result.setup);
   recordBattleRivalries(state, result);
 
   createViralVideo(state, result, feed);

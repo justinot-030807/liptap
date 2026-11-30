@@ -193,7 +193,7 @@ export function TournamentView({
       setErrorMsg(res.message);
       return;
     }
-    const startRes = actions.startBattle(res.value);
+    const startRes = actions.startBattle(res.value, true);
     if (!startRes.ok) {
       setErrorMsg(startRes.message);
       return;

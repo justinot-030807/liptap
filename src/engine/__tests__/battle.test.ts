@@ -1,9 +1,46 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BEATS } from '@/data';
 import { clearAllSaves, useGame } from '@/engine';
-import { generateBattleRound } from '@/engine/battleSim';
+import { advancePlayback, chooseTactic, enterBattle, finishBattle, getBattleTimingCue, scheduleShowcase, skipRound, spendBattlePrep, startBattle, submitBattleTiming } from '@/engine/battle';
+import { generateBattleRound, getTeamChemistry, judgeBattle, simulateBattlePure } from '@/engine/battleSim';
+import { validateAndMigrateGameState } from '@/engine/persistence';
 import { createRng } from '@/lib/rng';
-import { HYPE_MAX, HYPE_MIN } from '@/types/game';
+import { HYPE_MAX, HYPE_MIN, SAVE_VERSION, type BattleSetup, type BattleTactic, type BattleTimingInput, type GameState } from '@/types/game';
+
+const PLAYER = 'mc-lodi-kalabaw';
+const OPPONENT = 'mc-rival-balut';
+const COURT = 'venue-barangay-court';
+
+function book(state: GameState): BattleSetup {
+  const booking = scheduleShowcase(state, [PLAYER], [OPPONENT], COURT, '1v1');
+  if (!booking.ok) throw new Error(booking.message);
+  return booking.value;
+}
+
+function playBattle(
+  state: GameState,
+  setup: BattleSetup,
+  timing: BattleTimingInput | 'skip-round',
+  tactic: BattleTactic = 'wordplay_scheme',
+) {
+  expect(startBattle(state, setup).ok).toBe(true);
+  const live = state.battles.live!;
+  const phase = () => live.phase;
+  while (phase() === 'choose_tactic') {
+    expect(chooseTactic(state, tactic).ok).toBe(true);
+    if (timing === 'skip-round') {
+      skipRound(state);
+    } else {
+      while (phase() === 'round_playing') {
+        if (getBattleTimingCue(live)) expect(submitBattleTiming(state, timing).ok).toBe(true);
+        advancePlayback(state);
+      }
+    }
+  }
+  const finished = finishBattle(state, []);
+  if (!finished.ok) throw new Error(finished.message);
+  return finished.value;
+}
 
 describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
   beforeEach(() => {
@@ -114,6 +151,150 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     );
   });
 
+  it('repeats a seeded interactive match with the same inputs and gives both skip paths the same result', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    const hit = playBattle(structuredClone(state), setup, 'hit');
+    const repeat = playBattle(structuredClone(state), setup, 'hit');
+    expect(repeat).toEqual(hit);
+    const skipped = playBattle(structuredClone(state), setup, 'skip');
+    expect(playBattle(structuredClone(state), setup, 'skip-round')).toEqual(skipped);
+    expect(skipped.judges).toHaveLength(3);
+    expect(['A', 'B']).toContain(skipped.verdict.winner);
+    expect(hit.rounds[0]!.performances.A.score).toBeGreaterThan(skipped.rounds[0]!.performances.A.score);
+    const alternateTactic = playBattle(structuredClone(state), setup, 'skip-round', 'comedy_angle');
+    for (const [index, round] of skipped.rounds.entries()) {
+      const comparison = alternateTactic.rounds[index];
+      if (comparison) expect(comparison.performances.B.tactic).toBe(round.performances.B.tactic);
+    }
+    const events = hit.rounds.flatMap(({ events }) => events);
+    expect(events.map(({ seq }) => seq)).toEqual(events.map((_, index) => index));
+    expect(hit.replay.openingHype + events.reduce((hype, event) => hype + event.hypeDelta, 0))
+      .toBe(hit.rounds.at(-1)!.hypeAfter);
+  });
+
+  it('spends at most three calendar prep days and applies each choice to its assigned round', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    const baseline = playBattle(structuredClone(state), setup, 'skip-round');
+    expect(startBattle(state, setup, true).ok).toBe(true);
+    const ticks = state.clock.totalTicks;
+    expect(spendBattlePrep(state, 'research', []).ok).toBe(true);
+    expect(spendBattlePrep(state, 'research', []).ok).toBe(false);
+    expect(spendBattlePrep(state, 'scheme', []).ok).toBe(true);
+    expect(spendBattlePrep(state, 'rebuttals', []).ok).toBe(true);
+    expect(state.clock.totalTicks - ticks).toBe(10);
+    expect(enterBattle(state).ok).toBe(true);
+    expect(spendBattlePrep(state, 'research', []).ok).toBe(false);
+    for (const round of baseline.rounds.slice(0, 3)) {
+      expect(chooseTactic(state, 'wordplay_scheme').ok).toBe(true);
+      const prepared = state.battles.live!.rounds.at(-1)!;
+      expect(prepared.performances.A.score).toBeGreaterThan(round.performances.A.score);
+      expect(prepared.performances.B).toEqual(round.performances.B);
+      skipRound(state);
+    }
+  });
+
+  it('applies hit and miss only after a cue, preserves revealed events and can resume a cue from JSON', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    const candidate = Array.from({ length: 100 }, (_, seed) => ({ ...setup, seed })).find((candidate) => {
+      const copy = structuredClone(state);
+      startBattle(copy, candidate);
+      chooseTactic(copy, 'wordplay_scheme');
+      return copy.battles.live?.timing?.missRound;
+    });
+    expect(candidate).toBeDefined();
+    expect(startBattle(state, candidate!).ok).toBe(true);
+    expect(submitBattleTiming(state, 'hit').ok).toBe(false);
+    expect(chooseTactic(state, 'wordplay_scheme').ok).toBe(true);
+    const live = state.battles.live!;
+    const cueIndex = live.log.findIndex((event) => event.timingCue === 'punchline');
+    advancePlayback(state, cueIndex + 1);
+    expect(getBattleTimingCue(live)?.kind).toBe('punchline');
+    const restored = validateAndMigrateGameState(JSON.parse(JSON.stringify(state)));
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    const copy = restored.value;
+    const prefix = structuredClone(live.log.slice(0, live.playbackCursor));
+    const unaffected = structuredClone(live.rounds[0]!.performances.B);
+    expect(submitBattleTiming(state, 'miss').ok).toBe(true);
+    expect(submitBattleTiming(copy, 'miss').ok).toBe(true);
+    expect(live.log.slice(0, live.playbackCursor)).toEqual(prefix);
+    expect(state.battles.live).toEqual(copy.battles.live);
+    expect(live.rounds[0]!.performances.A.choke).not.toBe('none');
+    expect(live.rounds[0]!.performances.B).toEqual(unaffected);
+    expect(submitBattleTiming(state, 'hit').ok).toBe(false);
+  });
+
+  it('opens a rebuttal for a predictable angle and records the landed flip in the replay', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    for (let seed = 1; seed <= 200; seed++) {
+      const copy = structuredClone(state);
+      startBattle(copy, { ...setup, seed });
+      chooseTactic(copy, 'comedy_angle');
+      const live = copy.battles.live!;
+      const cueIndex = live.log.findIndex((event) => event.timingCue === 'rebuttal');
+      if (cueIndex < 0) continue;
+      expect(live.rounds[0]!.performances.B.tactic).toBe('personals');
+      advancePlayback(copy, cueIndex + 1);
+      const before = live.rounds[0]!.performances.A.score;
+      expect(submitBattleTiming(copy, 'hit').ok).toBe(true);
+      expect(live.rounds[0]!.performances.A.score).toBeGreaterThan(before);
+      expect(live.log[cueIndex + 1]).toMatchObject({ kind: 'rebuttal', side: 'A', mcId: PLAYER, popup: 'Live flip!' });
+      do skipRound(copy); while (copy.battles.live?.phase === 'choose_tactic');
+      const result = finishBattle(copy, []);
+      expect(result.ok && result.value.rounds[0]!.events[cueIndex + 1]?.popup).toBe('Live flip!');
+      return;
+    }
+    throw new Error('No predictable angle occurred in the fixture.');
+  });
+
+  it('makes differently weighted judge panels shift verdicts across 200 seeded matches', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    const lyrical: BattleSetup = { ...setup, judgeIds: ['judge-mang-pen', 'judge-prof-bars', 'judge-dj-wild'] };
+    const comedy: BattleSetup = { ...setup, judgeIds: ['judge-tita-tawa', 'judge-ate-hype', 'judge-dj-wild'] };
+    let lyricalWins = 0;
+    let comedyWins = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const neutralBeat = BEATS.find((beat) => beat.id === 'beat-baha')!;
+      const rounds = ([1, 2, 3, 4] as const).map((roundNumber) => generateBattleRound({
+        setup: { ...setup, seed },
+        roundNumber,
+        beat: neutralBeat,
+        tactics: { A: 'wordplay_scheme', B: 'comedy_angle' },
+        staminaMap: {},
+        currentCrowdHype: 0,
+        startSeq: 0,
+        usedBarIds: new Set(),
+        rng: createRng(seed * 8 + roundNumber),
+      }).round);
+      const verdict = (panel: BattleSetup) => {
+        const judgedSetup = { ...panel, seed };
+        const regulation = judgeBattle(judgedSetup, rounds.slice(0, 3));
+        return regulation.needsOvertime ? judgeBattle(judgedSetup, rounds).verdict : regulation.verdict;
+      };
+      if (verdict(lyrical).winner === 'A') lyricalWins++;
+      if (verdict(comedy).winner === 'A') comedyWins++;
+    }
+    expect(lyricalWins - comedyWins).toBeGreaterThan(50);
+  });
+
+  it('settles close ballots in overtime with its own bars, cards, and replay events', () => {
+    const state = structuredClone(useGame.getState().state!);
+    const setup = book(state);
+    let overtime: ReturnType<typeof simulateBattlePure> | undefined;
+    for (let seed = 1; seed <= 200 && !overtime; seed++) {
+      const result = simulateBattlePure(state, { ...setup, seed });
+      if (result.verdict.overtime) overtime = result;
+    }
+    expect(overtime?.rounds.map((round) => round.number)).toEqual([1, 2, 3, 4]);
+    expect(overtime?.rounds[3]!.events[0]?.text).toContain('Overtime');
+    expect(overtime?.judges.every((judge) => judge.overtimeWinner === judge.overall)).toBe(true);
+  });
+
   it('lets a label in debt book and enter the free Barangay Court', () => {
     const { state, actions } = useGame.getState();
     useGame.setState({ state: { ...state!, finances: { ...state!.finances, cash: -500 } } });
@@ -147,8 +328,8 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     expect(setupRes.value.sides.B.mcIds).toHaveLength(2);
 
     expect(actions.startBattle(setupRes.value).ok).toBe(true);
-    for (let r = 0; r < 3; r++) {
-      expect(actions.chooseTactic('comedy_angle').ok).toBe(true);
+    while (useGame.getState().state?.battles.live?.phase === 'choose_tactic') {
+      expect(actions.chooseTactic('tag_team_haymaker').ok).toBe(true);
       actions.skipRound();
     }
 
@@ -163,8 +344,31 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     if (!finishRes.ok) return;
 
     const state = useGame.getState().state!;
+    expect(liveEventsSideA.some((event) => event.kind === 'handoff')).toBe(true);
+    expect(getTeamChemistry(state, ['mc-tito-barbs', PLAYER])).toBe(8);
     expect(state.mcs['mc-lodi-kalabaw']!.record.battlesPlayed).toBe(1);
     expect(state.mcs['mc-tito-barbs']!.record.battlesPlayed).toBe(1);
+  });
+
+  it('migrates version 2 history into playable replays and restores chemistry from past tag-team battles', () => {
+    const actions = useGame.getState().actions;
+    expect(actions.signMc('mc-tito-barbs').ok).toBe(true);
+    const state = structuredClone(useGame.getState().state!);
+    const setup = scheduleShowcase(state, [PLAYER, 'mc-tito-barbs'], [OPPONENT, 'mc-rival-tindero'], COURT, '2v2');
+    if (!setup.ok) throw new Error(setup.message);
+    const result = playBattle(state, setup.value, 'skip-round', 'relay_scheme');
+    const { replay, ...oldResult } = result;
+    const { chemistry: _chemistry, ...oldBattles } = state.battles;
+    const legacy = {
+      ...state, version: 2,
+      battles: { ...oldBattles, results: { [result.id]: oldResult } },
+    };
+    const migrated = validateAndMigrateGameState(JSON.parse(JSON.stringify(legacy)));
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    expect(migrated.value.version).toBe(SAVE_VERSION);
+    expect(migrated.value.battles.results[result.id]?.replay).toEqual(replay);
+    expect(getTeamChemistry(migrated.value, [PLAYER, 'mc-tito-barbs'])).toBe(8);
   });
 
   it('triggers choke checks under high chokeRisk and rewards RPS counter tactics', () => {

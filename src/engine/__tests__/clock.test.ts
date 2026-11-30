@@ -126,6 +126,7 @@ describe('clock & career lifecycle', () => {
       useGame.getState().actions.chooseTactic('speed_flow');
       useGame.getState().actions.skipRound();
     }
+    if (useGame.getState().state?.battles.live?.currentRound === 4) useGame.getState().actions.skipRound();
     const battleRes = useGame.getState().actions.finishBattle();
     expect(battleRes.ok).toBe(true);
     if (!battleRes.ok) return;

@@ -13,9 +13,11 @@
  */
 import type {
   BattleFormat,
+  BattlePrepChoice,
   BattleResult,
   BattleSetup,
   BattleTactic,
+  BattleTimingInput,
   GameSpeed,
   GameState,
   GearSlot,
@@ -91,8 +93,11 @@ export interface GameActions {
   /** Create a showcase battle vs an opponent at a venue (not part of a tournament). */
   scheduleShowcase(sideA: ID[], sideB: ID[], venueId: ID, format: BattleFormat): ActionResult<BattleSetup>;
   /** Begin the live battle state machine for a setup (showcase or tournament match). */
-  startBattle(setup: BattleSetup): ActionResult;
+  startBattle(setup: BattleSetup, prepare?: boolean): ActionResult;
+  spendBattlePrep(choice: BattlePrepChoice): ActionResult;
+  enterBattle(): ActionResult;
   chooseTactic(tactic: BattleTactic): ActionResult;
+  submitBattleTiming(input: BattleTimingInput): ActionResult;
   /** Reveal next playback event(s); UI calls this in time with the beat. */
   advancePlayback(events?: number): void;
   /** Skip to the end of the current round / battle. */

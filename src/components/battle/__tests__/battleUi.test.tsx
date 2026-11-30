@@ -44,9 +44,9 @@ describe('Battle & Tournament UI integration', () => {
     expect(container.textContent).toContain('Lodi Kalabaw');
     expect(container.textContent).toContain('Barangay Court');
 
-    // Click Book & Enter Stage
+    // Book the bout, spend a prep day, and inspect the panel before Round 1.
     const bookBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Book & Enter Stage'),
+      b.textContent?.includes('Book & Prepare'),
     );
     expect(bookBtn).toBeDefined();
 
@@ -54,13 +54,21 @@ describe('Battle & Tournament UI integration', () => {
       bookBtn!.click();
     });
 
-    // Now BattleStage is mounted in choose_tactic phase for Round 1
+    expect(useGame.getState().state?.battles.live?.phase).toBe('prep');
+    expect(container.textContent).toContain('Pen Game Prep');
+    expect(container.textContent).toContain('Tonight’s judges');
+    expect(container.querySelectorAll('section[aria-label="Tonight’s judges"] li')).toHaveLength(3);
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Spend 1 day: Research opponent"]')!.click());
+    expect(container.textContent).toContain('2 / 3 prep days left');
+    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Start Round 1')!.click());
+
     expect(useGame.getState().state?.battles.live?.phase).toBe('choose_tactic');
     expect(container.querySelector('h3')?.textContent).toContain('Pick a tactic · Round 1');
     expect(container.textContent).toContain('Wordplay Scheme');
 
-    // Play all 3 rounds interactively via UI buttons
-    for (let round = 1; round <= 3; round++) {
+    expect(container.textContent).not.toContain('Tag Team Haymaker');
+    act(() => useGame.getState().actions.updateSettings({ reducedMotion: true }));
+    while (useGame.getState().state?.battles.live?.phase === 'choose_tactic') {
       const tacticBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Haymaker'),
       );
@@ -70,6 +78,16 @@ describe('Battle & Tournament UI integration', () => {
       });
 
       expect(useGame.getState().state?.battles.live?.phase).toBe('round_playing');
+
+      const live = useGame.getState().state!.battles.live!;
+      if (live.currentRound === 1) {
+        const cueIndex = live.log.findIndex((event) => event.timingCue === 'punchline');
+        expect(cueIndex).toBeGreaterThanOrEqual(0);
+        act(() => useGame.getState().actions.advancePlayback(cueIndex + 1));
+        expect(container.textContent).toContain('The window stays open.');
+        act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true })));
+        expect(container.textContent).toContain('On beat. Punchline boosted.');
+      }
 
       const skipBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Skip Round'),
@@ -99,6 +117,17 @@ describe('Battle & Tournament UI integration', () => {
     const reveal = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Reveal all votes');
     if (reveal) act(() => reveal.click());
     expect(container.textContent).toContain('Uploaded to YouTube');
+
+    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Back to Matchmaker')!.click());
+    const saved = structuredClone(useGame.getState().state!.battles.results);
+    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Watch Replay')!.click());
+    expect(container.querySelector('[aria-label="Battle Replay Stage"]')).toBeTruthy();
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Playback speed 1x"]')!.click());
+    expect(container.querySelector('button[aria-label="Playback speed 2x"]')).toBeTruthy();
+    act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Next')!.click());
+    expect(container.textContent).toContain('Replay · Event 1/');
+    expect(useGame.getState().state?.battles.live).toBeNull();
+    expect(useGame.getState().state?.battles.results).toEqual(saved);
   }, 15_000);
 
   it('renders standalone BattleStage empty state safely when no battle is active', () => {
@@ -117,12 +146,12 @@ describe('Battle & Tournament UI integration', () => {
       .find((element) => element.textContent?.includes(text))!;
 
     act(() => button('2v2 Dos Por Dos').click());
-    expect(button('Book & Enter Stage').disabled).toBe(false);
+    expect(button('Book & Prepare').disabled).toBe(false);
     act(() => button('Lodi Kalabaw').click());
     expect(button('Lodi Kalabaw').getAttribute('aria-pressed')).toBe('false');
-    expect(button('Book & Enter Stage').disabled).toBe(true);
+    expect(button('Book & Prepare').disabled).toBe(true);
     act(() => button('Lodi Kalabaw').click());
-    expect(button('Book & Enter Stage').disabled).toBe(false);
+    expect(button('Book & Prepare').disabled).toBe(false);
   });
 
   it('renders TournamentView, registers into Rookie Cypher Open, renders BracketTree, and shows Trophy Room', () => {

@@ -128,7 +128,7 @@ export function ScorecardDetails({
               >
                 <Trophy className="h-3.5 w-3.5" />
                 {result.verdict.split}{' '}
-                {result.verdict.bodybag ? 'BODYBAG!' : 'SPLIT DECISION'}
+                {result.verdict.overtime ? 'OVERTIME' : result.verdict.bodybag ? 'BODYBAG!' : 'SPLIT DECISION'}
               </span>
               {isUpset && (
                 <span className="inline-flex items-center gap-1 rounded border border-warning/60 bg-warning/15 px-2 py-0.5 font-[family-name:var(--font-pixel)] text-xs text-warning">
@@ -244,8 +244,8 @@ export function ScorecardDetails({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 text-center text-xs tabular-nums">
-                  {card.roundWinners.map((rw, idx) => (
+                <div className={cn('grid gap-1.5 text-center text-xs tabular-nums', card.overtimeWinner ? 'grid-cols-4' : 'grid-cols-3')}>
+                  {[...card.roundWinners, ...(card.overtimeWinner ? [card.overtimeWinner] : [])].map((rw, idx) => (
                     <div
                       key={idx}
                       className={cn(
@@ -255,7 +255,7 @@ export function ScorecardDetails({
                           : 'border-crimson/40 bg-crimson/10 text-crimson',
                       )}
                     >
-                      R{idx + 1}: {rw}
+                      {idx === 3 ? 'OT' : `R${idx + 1}`}: {rw}
                     </div>
                   ))}
                 </div>
@@ -275,13 +275,13 @@ export function ScorecardDetails({
           Round Breakdown
         </h4>
         <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full text-left text-xs tabular-nums">
+          <table className="w-full table-fixed wrap-break-word text-left text-xs tabular-nums">
             <thead className="bg-secondary/70 text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-medium">Round</th>
-                <th className="px-3 py-2 font-medium text-teal">{sideA.displayName}</th>
-                <th className="px-3 py-2 font-medium text-crimson">{sideB.displayName}</th>
-                <th className="px-3 py-2 font-medium text-right">Crowd</th>
+                <th className="w-[24%] px-2 py-2 font-medium sm:px-3">Round</th>
+                <th className="px-2 py-2 font-medium text-teal sm:px-3">{sideA.displayName}</th>
+                <th className="px-2 py-2 font-medium text-crimson sm:px-3">{sideB.displayName}</th>
+                <th className="w-[18%] px-2 py-2 text-right font-medium sm:px-3">Crowd</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -292,15 +292,15 @@ export function ScorecardDetails({
                 const tacticB = TACTICS[perfB.tactic]?.name ?? perfB.tactic;
                 return (
                   <tr key={round.number} className="bg-card">
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-2 py-2 align-top sm:px-3">
                       <div className="font-[family-name:var(--font-game)] font-semibold text-foreground">
-                        Round {round.number}
+                        {round.number === 4 ? 'Overtime' : `Round ${round.number}`}
                       </div>
                       <div className="text-muted-foreground">
                         {round.beat.name}
                       </div>
                     </td>
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-2 py-2 align-top sm:px-3">
                       <div className="font-[family-name:var(--font-game)] text-sm text-teal">
                         {Math.round(perfA.score)} pts
                       </div>
@@ -312,7 +312,7 @@ export function ScorecardDetails({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 align-top">
+                    <td className="px-2 py-2 align-top sm:px-3">
                       <div className="font-[family-name:var(--font-game)] text-sm text-crimson">
                         {Math.round(perfB.score)} pts
                       </div>
@@ -324,7 +324,7 @@ export function ScorecardDetails({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right align-top font-[family-name:var(--font-game)]">
+                    <td className="px-2 py-2 text-right align-top font-[family-name:var(--font-game)] sm:px-3">
                       <span
                         className={cn(
                           round.hypeAfter > 0
@@ -489,7 +489,7 @@ export function ScorecardModal({ result, state, onClose }: ScorecardModalProps) 
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent focus-visible:outline-2"
+            className="inline-flex size-11 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent focus-visible:outline-2"
             aria-label="Close scorecard"
           >
             <X className="h-4 w-4" />

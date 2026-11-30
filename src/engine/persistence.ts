@@ -10,6 +10,7 @@ import {
   type SaveSlotSummary,
 } from '@/types/game';
 import { STATION_DEFS, STUDIO_TIERS } from '@/data';
+import { teamKey } from './battleSim';
 import { getWeeklyEventDefinition } from './events';
 import { personalityFor } from './personality';
 import { refreshRankings } from './rankings';
@@ -80,6 +81,32 @@ export const SAVE_MIGRATIONS: SaveMigrations = {
       } : mc,
     ]));
     return { ...raw, version: 2, mcs, world: createWorldState(raw.rngSeed, getWeekIndex(date)) };
+  },
+  2: (raw) => {
+    if (!isObject(raw) || !isObject(raw.battles) || !isObject(raw.battles.results)) return raw;
+
+    const chemistry: GameState['battles']['chemistry'] = {};
+    const results = Object.fromEntries(Object.entries(raw.battles.results).map(([id, result]) => {
+      if (!isObject(result)) return [id, result];
+      const setup = result.setup;
+      if (isObject(setup) && setup.format === '2v2' && isObject(setup.sides)) {
+        for (const side of [setup.sides.A, setup.sides.B]) {
+          if (!isObject(side) || !Array.isArray(side.mcIds) || side.mcIds.length !== 2 ||
+            !side.mcIds.every((mcId) => typeof mcId === 'string')) continue;
+          const key = teamKey(side.mcIds);
+          chemistry[key] = Math.min(100, (chemistry[key] ?? 0) + 8);
+        }
+      }
+      const firstRound = Array.isArray(result.rounds) ? result.rounds[0] : undefined;
+      let openingHype = 0;
+      if (isObject(firstRound) && typeof firstRound.hypeAfter === 'number' && Array.isArray(firstRound.events)) {
+        openingHype = firstRound.events.reduce((hype, event: unknown) =>
+          isObject(event) && typeof event.hypeDelta === 'number' ? hype - event.hypeDelta : hype,
+        firstRound.hypeAfter);
+      }
+      return [id, { ...result, replay: { openingHype } }];
+    }));
+    return { ...raw, version: 3, battles: { ...raw.battles, chemistry, results } };
   },
 };
 
@@ -217,6 +244,8 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     !isObject(training.lastDrillByMc) ||
     !Array.isArray(battles.history) ||
     !isObject(battles.results) ||
+    !isObject(battles.chemistry) ||
+    !Object.values(battles.chemistry).every((value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100) ||
     !isObject(tournaments.instances) ||
     !isObject(tournaments.registrations) ||
     !Array.isArray(tournaments.trophies)

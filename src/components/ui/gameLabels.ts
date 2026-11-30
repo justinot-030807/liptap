@@ -62,6 +62,8 @@ export const TACTIC_SHORT_LABELS: Record<BattleTactic, string> = {
   speed_flow: 'Speed Flow',
   rebuttal_counter: 'Rebuttal Counter',
   haymaker: 'Haymaker',
+  tag_team_haymaker: 'Tag Haymaker',
+  relay_scheme: 'Relay Scheme',
 };
 
 export function formatGameDate(date: GameDate): string {

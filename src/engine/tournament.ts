@@ -25,7 +25,7 @@ import {
   type TournamentInstance,
   type Trophy,
 } from '@/types/game';
-import { simulateBattlePure } from './battleSim';
+import { recordTeamChemistry, simulateBattlePure } from './battleSim';
 import { personalityFor } from './personality';
 import { getEffectiveHidden, getMcOverall, getNextPlayerMatch } from './selectors';
 import {
@@ -382,6 +382,7 @@ function simulateAiMatchesInRound(
     const setup = buildMatchSetup(state, instance, def, m, entA, entB);
     const simResult = simulateBattlePure(state, setup);
     state.battles.results[simResult.id] = simResult;
+    recordTeamChemistry(state, setup);
 
     const aVotes = simResult.judges.filter((j) => j.overall === 'A').length;
     const bVotes = 3 - aVotes;
@@ -429,6 +430,7 @@ function simulateRemainingAiTournament(
       const entB = instance.entrants.find((e) => e.id === m.entrantB)!;
       const setup = buildMatchSetup(state, instance, def, m, entA, entB);
       const simResult = simulateBattlePure(state, setup);
+      recordTeamChemistry(state, setup);
       const aVotes = simResult.judges.filter((j) => j.overall === 'A').length;
       const bVotes = 3 - aVotes;
       const winnerEntrant = simResult.verdict.winner === 'A' ? entA : entB;

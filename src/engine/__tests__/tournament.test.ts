@@ -93,7 +93,7 @@ describe('tournament brackets, AI simulation, and trophies', () => {
       if (!setupRes.ok) break;
 
       expect(actions.startBattle(setupRes.value).ok).toBe(true);
-      for (let r = 0; r < 3; r++) {
+      while (useGame.getState().state?.battles.live?.phase === 'choose_tactic') {
         actions.chooseTactic('haymaker');
         actions.skipRound();
       }
@@ -131,49 +131,33 @@ describe('tournament brackets, AI simulation, and trophies', () => {
   it('supports 2v2 Dos Por Dos tournament registration with generated AI pairs when needed', () => {
     const actions = useGame.getState().actions;
 
-    // Sign a second MC and boost label fame & clout by winning several showcases first
-    expect(actions.signMc('mc-tito-barbs').ok).toBe(true);
-    expect(actions.signMc('mc-jeepney-j').ok).toBe(true);
+    const team = ['mc-lodi-kalabaw', 'mc-tito-barbs'];
+    expect(actions.signMc(team[1]!).ok).toBe(true);
+    const state = structuredClone(useGame.getState().state!);
+    state.studio.labelFame = 80;
+    for (const id of team) state.mcs[id]!.hidden.clout = 50;
+    useGame.setState({ state });
 
-    // Earn fame/clout through showcase battles at Barangay Court -> Sugbo -> Underground Bar
-    for (let i = 0; i < 16; i++) {
-      const state = useGame.getState().state!;
-      const unlockedVenues = state.unlocks.venues;
-      const venueId = unlockedVenues[unlockedVenues.length - 1] ?? 'venue-barangay-court';
-      const setupRes = actions.scheduleShowcase(
-        ['mc-lodi-kalabaw', 'mc-tito-barbs'],
-        ['mc-rival-balut', 'mc-rival-tindero'],
-        venueId,
-        '2v2',
-      );
-      if (!setupRes.ok) break;
-      actions.startBattle(setupRes.value);
-      for (let r = 0; r < 3; r++) {
-        actions.chooseTactic('comedy_angle');
-        actions.skipRound();
-      }
-      actions.finishBattle();
+    const reg = actions.registerTournament('tourney-dos-por-dos', team);
+    if (!reg.ok) throw new Error(reg.message);
+    const started = useGame.getState().state!;
+    const instance = started.tournaments.instances[reg.value]!;
+    expect(instance.entrants).toHaveLength(8);
+    for (const entrant of instance.entrants) {
+      expect(entrant.mcIds).toHaveLength(2);
+      for (const mcId of entrant.mcIds) expect(started.mcs[mcId]).toBeDefined();
     }
-
-    const state = useGame.getState().state!;
-    if (state.studio.labelFame >= 80) {
-      const reg = actions.registerTournament('tourney-dos-por-dos', [
-        'mc-lodi-kalabaw',
-        'mc-tito-barbs',
-      ]);
-      expect(reg.ok).toBe(true);
-      if (reg.ok) {
-        const inst = useGame.getState().state!.tournaments.instances[reg.value]!;
-        expect(inst.entrants.length).toBe(8);
-        // Every entrant MC id must exist in state.mcs
-        for (const ent of inst.entrants) {
-          expect(ent.mcIds.length).toBe(2);
-          for (const mcId of ent.mcIds) {
-            expect(useGame.getState().state!.mcs[mcId]).toBeDefined();
-          }
-        }
-      }
+    const nextMatch = actions.nextTournamentMatch(instance.id);
+    if (!nextMatch.ok) throw new Error(nextMatch.message);
+    expect(actions.startBattle(nextMatch.value, true).ok).toBe(true);
+    expect(actions.spendBattlePrep('scheme').ok).toBe(true);
+    expect(actions.enterBattle().ok).toBe(true);
+    while (useGame.getState().state?.battles.live?.phase === 'choose_tactic') {
+      expect(actions.chooseTactic('relay_scheme').ok).toBe(true);
+      actions.skipRound();
     }
+    const result = actions.finishBattle();
+    expect(result.ok && result.value.setup.penPrep).toEqual(['scheme']);
   });
 
   it('supports 16-slot Isabuhay bracket generation and full R16-to-Finals progression', () => {
@@ -223,7 +207,7 @@ describe('tournament brackets, AI simulation, and trophies', () => {
       expect(setupRes.ok).toBe(true);
       if (!setupRes.ok) break;
       expect(actions.startBattle(setupRes.value).ok).toBe(true);
-      for (let r = 0; r < 3; r++) {
+      while (useGame.getState().state?.battles.live?.phase === 'choose_tactic') {
         actions.chooseTactic('haymaker');
         actions.skipRound();
       }

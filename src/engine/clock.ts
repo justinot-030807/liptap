@@ -166,6 +166,7 @@ export function createNewGameState(
     },
     battles: {
       live: null,
+      chemistry: {},
       results: {},
       history: [],
     },
@@ -251,9 +252,13 @@ export function advanceSimulationTicks(
   state: GameState,
   ticks: number,
   feed: GameFeedEvent[],
+  duringBattlePrep = false,
 ): void {
-  if (state.clock.paused || state.clock.speed === 0) return;
-  if (state.battles.live !== null) return;
+  if (duringBattlePrep) {
+    if (state.battles.live?.phase !== 'prep') return;
+  } else if (state.clock.paused || state.clock.speed === 0 || state.battles.live !== null) {
+    return;
+  }
 
   const steps = Math.max(0, Math.floor(ticks));
   for (let i = 0; i < steps; i++) {
@@ -322,6 +327,7 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
     refreshRankings(state);
 
     if (
+      state.battles.live?.phase !== 'prep' &&
       state.settings.autosave &&
       weekIndex % Math.max(1, state.settings.autosaveEveryWeeks) === 0
     ) {

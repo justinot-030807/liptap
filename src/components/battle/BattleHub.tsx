@@ -87,6 +87,7 @@ export function BattleHub({
   const [opponentLimit, setOpponentLimit] = useState(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inspectResult, setInspectResult] = useState<BattleResult | null>(null);
+  const [replayId, setReplayId] = useState<ID | null>(null);
   const [justFinishedResult, setJustFinishedResult] =
     useState<BattleResult | null>(null);
 
@@ -139,6 +140,12 @@ export function BattleHub({
         onClose={() => setJustFinishedResult(null)}
       />
     );
+  }
+
+  const replayResult = replayId ? state.battles.results[replayId] : undefined;
+  if (replayResult) {
+    return <BattleStage key={replayResult.id} className={className} replayResult={replayResult}
+      onClose={() => setReplayId(null)} />;
   }
 
   // Show just-finished battle verdict cleanly if `finishBattle()` cleared `battles.live`
@@ -260,7 +267,7 @@ export function BattleHub({
       setErrorMsg(setupRes.message);
       return;
     }
-    const startRes = actions.startBattle(setupRes.value);
+    const startRes = actions.startBattle(setupRes.value, true);
     if (!startRes.ok) {
       setErrorMsg(startRes.message);
       return;
@@ -277,7 +284,7 @@ export function BattleHub({
       setErrorMsg(res.message);
       return;
     }
-    const startRes = actions.startBattle(res.value);
+    const startRes = actions.startBattle(res.value, true);
     if (!startRes.ok) {
       setErrorMsg(startRes.message);
       return;
@@ -462,7 +469,7 @@ export function BattleHub({
               {' · '}{formatPeso(selectedVenue.basePurse)} win purse
             </p>
             <Button onClick={handleBookAndEnter} disabled={!canBook} aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}>
-              <Swords />Book &amp; Enter Stage
+              <Swords />Book &amp; Prepare
             </Button>
             {bookingHint && <p id="showcase-booking-hint" className="text-sm text-warning">{bookingHint}</p>}
           </div>
@@ -912,13 +919,16 @@ export function BattleHub({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setInspectResult(res)}
-                    className="rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:border-gold hover:text-gold"
-                  >
-                    Scorecard
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button className="min-h-11" variant="outline" onClick={() => setInspectResult(res)}>Scorecard</Button>
+                    {res.rounds.some((round) => round.events.length > 0) && (
+                      <Button onClick={() => {
+                        void audioEngine.unlock();
+                        setReplayId(res.id);
+                        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+                      }}>Watch Replay</Button>
+                    )}
+                  </div>
                 </div>
               );
             })}

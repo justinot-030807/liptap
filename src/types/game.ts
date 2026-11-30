@@ -29,7 +29,7 @@ export type Peso = number;
 /** ISO-8601 timestamp string (real-world clock, used for save metadata). */
 export type ISODateString = string;
 
-export const SAVE_VERSION = 2 as const;
+export const SAVE_VERSION = 3 as const;
 export const STAT_CAP = 100 as const;
 export const STAT_MIN = 1 as const;
 export const TICKS_PER_WEEK = 24 as const;
@@ -612,6 +612,8 @@ export const BATTLE_TACTICS = [
   'speed_flow',
   'rebuttal_counter',
   'haymaker',
+  'tag_team_haymaker',
+  'relay_scheme',
 ] as const;
 export type BattleTactic = (typeof BATTLE_TACTICS)[number];
 
@@ -631,6 +633,9 @@ export interface TacticDef {
   beats: BattleTactic[];
   /** Archetypes that get a natural bonus with it. */
   favoredBy: Archetype[];
+  teamOnly?: boolean;
+  /** Extra counters that only exist in team battles. */
+  counteredBy?: BattleTactic[];
 }
 
 export type BeatStyle = 'boom_bap' | 'trap' | 'jazz_rap' | 'drill' | 'acapella';
@@ -646,7 +651,7 @@ export interface BeatDef {
 }
 
 export type BattleFormat = '1v1' | '2v2';
-export type RoundNumber = 1 | 2 | 3;
+export type RoundNumber = 1 | 2 | 3 | 4;
 export type Side = 'A' | 'B';
 export type ChokeSeverity = 'none' | 'stumble' | 'blank';
 export type BarLanguage = 'taglish' | 'tagalog' | 'english' | 'bisaya' | 'ilonggo';
@@ -661,7 +666,7 @@ export interface BarLine {
   language: BarLanguage;
   /** Optional archetype flavour so lines match the MC. */
   archetype?: Archetype;
-  /** `{opp}` and `{self}` / `{hometown}` placeholders are allowed in text. */
+  /** Supports {opponent}, {hometown}, {stat}, and legacy speaker placeholders. */
   hasPlaceholders?: boolean;
 }
 
@@ -693,6 +698,7 @@ export type BattleEventKind =
   | 'bar'
   | 'punchline'
   | 'rebuttal'
+  | 'handoff'
   | 'choke'
   | 'recover'
   | 'crowd'
@@ -718,6 +724,8 @@ export interface BattleEvent {
   /** 0..1 visual intensity hint for UI shake/flash. */
   impact: number;
   popup?: string;
+  barId?: ID;
+  timingCue?: BattleTimingKind;
 }
 
 export interface RoundPerformance {
@@ -732,6 +740,7 @@ export interface RoundPerformance {
   staminaBefore: number;
   staminaAfter: number;
   hypeGenerated: number;
+  penGame?: number;
 }
 
 export interface BattleRound {
@@ -762,12 +771,16 @@ export interface JudgeDef {
   tacticWeights: Partial<Record<BattleTactic, number>>;
   /** 0..1 — how much crowd hype sways this judge. */
   crowdInfluence: number;
+  barsWeight?: number;
+  stumblePenalty?: number;
+  blankPenalty?: number;
 }
 
 export interface JudgeScorecard {
   judgeId: ID;
   /** Winner per round. */
   roundWinners: [Side, Side, Side];
+  overtimeWinner?: Side;
   overall: Side;
   comment: string;
 }
@@ -776,6 +789,7 @@ export interface CrowdScorecard {
   hypeByRound: [number, number, number];
   favorite: Side;
   peakHype: number;
+  overtimeHype?: number;
 }
 
 export type JudgeVoteSplit = '3-0' | '2-1';
@@ -785,6 +799,7 @@ export interface BattleVerdict {
   split: JudgeVoteSplit;
   /** 3-0 sweep. */
   bodybag: boolean;
+  overtime?: true;
   /** Final announcer line (e.g. "3-0 Bodybag!"). */
   callout: string;
 }
@@ -809,6 +824,7 @@ export interface BattleSetup {
   tournamentInstanceId?: ID;
   matchId?: ID;
   isTitleMatch: boolean;
+  penPrep?: BattlePrepChoice[];
   grudge?: {
     mcId: ID;
     rivalId: ID;
@@ -824,6 +840,7 @@ export interface BattleSetup {
 }
 
 export type BattlePhase =
+  | 'prep'
   | 'intro'
   | 'face_off'
   | 'choose_tactic'
@@ -832,6 +849,10 @@ export type BattlePhase =
   | 'judging'
   | 'verdict'
   | 'done';
+
+export type BattlePrepChoice = 'research' | 'scheme' | 'rebuttals';
+export type BattleTimingKind = 'punchline' | 'rebuttal';
+export type BattleTimingInput = 'hit' | 'miss' | 'skip';
 
 /** Live, in-progress battle (UI-driven state machine). */
 export interface BattleState {
@@ -849,6 +870,10 @@ export interface BattleState {
   log: BattleEvent[];
   /** Index of the next log event to reveal during playback. */
   playbackCursor: number;
+  timing?: {
+    resolved: Partial<Record<BattleTimingKind, BattleTimingInput>>;
+    missRound?: BattleRound;
+  };
 }
 
 export interface BattleRewards {
@@ -868,6 +893,8 @@ export interface BattleResult {
   rewards: BattleRewards;
   /** Video created from this battle (id into GameState.videos). */
   videoId: ID;
+  /** Regulation and OT playback use existing round events. */
+  replay: { openingHype: number };
 }
 
 /* ---------- YouTube-style viral economy --------------------------------- */
@@ -1160,6 +1187,7 @@ export interface GameState {
 
   battles: {
     live: BattleState | null;
+    chemistry: Record<string, number>;
     results: Record<ID, BattleResult>;
     /** Newest first. */
     history: ID[];

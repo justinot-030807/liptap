@@ -17,27 +17,35 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { BEATS, JUDGES, TACTICS, TACTIC_LIST, VENUES_BY_ID } from '@/data';
+import { BEATS, JUDGES, TACTICS, TACTIC_LIST, VENUES_BY_ID, beatsTactic } from '@/data';
 import { getBeatById, getMcById, getVenueById, useGame } from '@/engine';
+import { getBattleTimingCue } from '@/engine/battle';
+import { getTeamChemistry } from '@/engine/battleSim';
 import { audioEngine } from '@/audio';
+import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { EmoteSprite, McPortrait, McSprite, VenueBackdrop } from '@/sprites';
 import type { EmoteKind, McAnimState } from '@/types/media';
 import type {
   BattleEvent,
+  BattlePrepChoice,
   BattleResult,
+  BattleState,
   BattleTactic,
+  BattleTimingInput,
   CoreStatKey,
-  GameState,
   ID,
   MC,
   Side,
 } from '@/types/game';
 import { ScorecardDetails } from './ScorecardModal';
+import { JudgePanel, PenGamePrep } from './PenGamePrep';
+import { RhythmWindow } from './RhythmWindow';
 
 export interface BattleStageProps {
   onClose?: () => void;
   onComplete?: (result: BattleResult) => void;
+  replayResult?: BattleResult;
   className?: string;
 }
 
@@ -49,10 +57,6 @@ const STAT_LABELS: Record<CoreStatKey, string> = {
   presence: 'Presence',
   stamina: 'Stamina',
 };
-
-function getWeakAgainst(tacticId: BattleTactic): BattleTactic[] {
-  return TACTIC_LIST.filter((t) => t.beats.includes(tacticId)).map((t) => t.id);
-}
 
 function resolveEmoteForEvent(
   ev: BattleEvent | undefined,
@@ -71,6 +75,7 @@ function resolveEmoteForEvent(
     case 'crowd':
       return ev.hypeDelta >= 0 ? 'star' : 'question';
     case 'bar':
+    case 'handoff':
       if (tactic === 'comedy_angle') return 'laugh';
       if (tactic === 'personals' || tactic === 'haymaker') return 'anger';
       return 'bars';
@@ -99,6 +104,7 @@ function getMcAnimForStage(
   if (
     isThisMc &&
     (latestEvent.kind === 'bar' ||
+      latestEvent.kind === 'handoff' ||
       latestEvent.kind === 'punchline' ||
       latestEvent.kind === 'rebuttal' ||
       latestEvent.kind === 'recover')
@@ -183,12 +189,12 @@ function SignedHypeMeter({
       >
         {/* Side A fill from center to left */}
         <div
-          className="absolute top-0 bottom-0 right-1/2 bg-hype-a transition-all duration-300"
+          className="absolute top-0 bottom-0 right-1/2 bg-hype-a transition-[width] duration-300"
           style={{ width: `${aWidth}%` }}
         />
         {/* Side B fill from center to right */}
         <div
-          className="absolute top-0 bottom-0 left-1/2 bg-hype-b transition-all duration-300"
+          className="absolute top-0 bottom-0 left-1/2 bg-hype-b transition-[width] duration-300"
           style={{ width: `${bWidth}%` }}
         />
         <span aria-hidden="true" className={"hype-needle absolute inset-y-0 w-1 -translate-x-1/2 border-x border-ink bg-primary transition-[left]" + (Math.abs(clamped) > 55 ? " hot" : "")} style={{left: (50 - clamped / 2) + '%'}} />
@@ -199,21 +205,69 @@ function SignedHypeMeter({
   );
 }
 
-/** Live FlipTop 3-round battle arena, strategy selector, verse playback, and verdict reveal. */
+function replayEvents(result: BattleResult): BattleEvent[] {
+  const events = result.rounds.flatMap((round) => round.events);
+  const last = events.at(-1);
+  if (!last) return events;
+  return [...events, {
+    id: `${result.id}-verdict`,
+    kind: 'verdict',
+    round: last.round,
+    seq: last.seq + 1,
+    beat: last.beat + 4,
+    text: result.verdict.callout,
+    popup: result.verdict.overtime ? 'Overtime verdict' : `${result.verdict.split} Verdict`,
+    side: result.verdict.winner,
+    hypeDelta: 0,
+    impact: 0.85,
+  }];
+}
+
+function replayState(result: BattleResult, log: BattleEvent[], cursor: number): BattleState {
+  const currentRound = log[cursor - 1]?.round ?? 1;
+  const round = result.rounds[currentRound - 1];
+  const atEnd = log[cursor - 1]?.kind === 'verdict';
+  const stamina = Object.fromEntries(
+    round ? Object.values(round.performances).flatMap((performance) =>
+      performance.mcIds.map((id) => [id, atEnd ? performance.staminaAfter : performance.staminaBefore]),
+    ) : [],
+  );
+  return {
+    setup: result.setup,
+    phase: cursor < log.length ? 'round_playing' : 'done',
+    currentRound,
+    crowdHype: result.replay.openingHype + log.reduce((hype, event) => hype + event.hypeDelta, 0),
+    stamina,
+    pendingTactics: {},
+    rounds: result.rounds,
+    log,
+    playbackCursor: cursor,
+  };
+}
+
+/** Shared arena for live battles and saved replays. */
 export function BattleStage({
   onClose,
   onComplete,
+  replayResult,
   className,
 }: BattleStageProps) {
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
-  const battle = state?.battles.live ?? null;
+  const [replayCursor, setReplayCursor] = useState(0);
+  const replayLog = useMemo(() => replayResult ? replayEvents(replayResult) : [], [replayResult]);
+  const replay = useMemo(() => replayResult ? replayState(replayResult, replayLog, replayCursor) : null,
+    [replayResult, replayLog, replayCursor]);
+  const battle = replay ?? state?.battles.live ?? null;
 
   const host = useRoomImage(hostArt());
-  const [boostedEvent, setBoostedEvent] = useState<string>();
   const [beatPhase, setBeatPhase] = useState(0);
+  const beatStartedAt = useRef(0);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [playbackPaused, setPlaybackPaused] = useState(false);
+  const [manualTiming, setManualTiming] = useState(true);
+  const [timingFeedback, setTimingFeedback] = useState('');
+  const [systemReducedMotion, setSystemReducedMotion] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [completedResult, setCompletedResult] = useState<BattleResult | null>(
     null,
@@ -223,12 +277,14 @@ export function BattleStage({
   const prevBattleIdRef = useRef<string | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
 
-  const reducedMotion = state?.settings.reducedMotion ?? false;
+  const reducedMotion = systemReducedMotion || Boolean(state?.settings.reducedMotion);
   const muted = state?.settings.muted ?? false;
   const textSpeed = state?.settings.textSpeed ?? 'normal';
 
   const currentRoundIdx = battle ? Math.max(0, battle.currentRound - 1) : 0;
   const currentBeatId = battle?.setup.beatIds[currentRoundIdx];
+  const cue = manualTiming && !replayResult ? getBattleTimingCue(battle) : undefined;
+  const timingActive = Boolean(cue);
   const currentBeat = useMemo(() => {
     if (!currentBeatId) return BEATS[0];
     return (
@@ -237,6 +293,15 @@ export function BattleStage({
       BEATS[0]
     );
   }, [currentBeatId]);
+
+  useEffect(() => {
+    const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!preference) return;
+    const sync = () => setSystemReducedMotion(preference.matches);
+    sync();
+    preference.addEventListener('change', sync);
+    return () => preference.removeEventListener('change', sync);
+  }, []);
 
   const venue = useMemo(() => {
     if (!battle) return undefined;
@@ -266,6 +331,7 @@ export function BattleStage({
       return;
     }
     audioEngine.startBeat(currentBeat.style, currentBeat.bpm, (idx) => {
+      beatStartedAt.current = performance.now();
       setBeatPhase(idx);
     });
     return () => {
@@ -273,9 +339,14 @@ export function BattleStage({
     };
   }, [battle?.setup.id, battle?.phase, battle?.currentRound, currentBeat, playbackPaused]);
 
+  const advance = useCallback(() => {
+    if (replayResult) setReplayCursor((cursor) => Math.min(replayLog.length, cursor + 1));
+    else actions.advancePlayback(1);
+  }, [actions, replayLog.length, replayResult]);
+
   // Auto-advance playback during `round_playing`
   useEffect(() => {
-    if (!battle || battle.phase !== 'round_playing' || playbackPaused) return;
+    if (!battle || battle.phase !== 'round_playing' || playbackPaused || timingActive) return;
     const baseMs =
       currentBeat.bpm > 0
         ? Math.max(450, Math.round((60000 / currentBeat.bpm) * 2))
@@ -283,11 +354,9 @@ export function BattleStage({
     const readingMultiplier = textSpeed === 'slow' ? 1.4 : textSpeed === 'fast' ? 0.7 : 1;
     const intervalMs = Math.max(260, Math.round(baseMs * readingMultiplier / speed));
 
-    const timer = window.setInterval(() => {
-      actions.advancePlayback(1);
-    }, intervalMs);
+    const timer = window.setInterval(advance, intervalMs);
     return () => window.clearInterval(timer);
-  }, [battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, textSpeed, actions]);
+  }, [battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, textSpeed, timingActive, advance]);
 
   // Trigger SFX on newly revealed battle events
   useEffect(() => {
@@ -347,6 +416,7 @@ export function BattleStage({
   const handleChooseTactic = useCallback(
     (tactic: BattleTactic) => {
       setErrorMsg(null);
+      setTimingFeedback('');
       void audioEngine.unlock();
       const res = actions.chooseTactic(tactic);
       if (!res.ok) {
@@ -357,6 +427,22 @@ export function BattleStage({
     },
     [actions],
   );
+
+  const handleTiming = (input: BattleTimingInput) => {
+    const result = actions.submitBattleTiming(input);
+    if (!result.ok) {
+      setErrorMsg(result.message);
+      return;
+    }
+    setTimingFeedback(input === 'hit' ? (cue?.kind === 'rebuttal' ? 'Live flip landed.' : 'On beat. Punchline boosted.')
+      : input === 'miss' ? (cue?.kind === 'rebuttal' ? 'Rebuttal window missed.' : 'Off beat. Choke risk increased.')
+      : 'Auto timing used.');
+  };
+
+  const runPrepAction = (choice?: BattlePrepChoice) => {
+    const result = choice ? actions.spendBattlePrep(choice) : actions.enterBattle();
+    setErrorMsg(result.ok ? null : result.message);
+  };
 
   const handleFinishBattle = useCallback(() => {
     setErrorMsg(null);
@@ -439,12 +525,31 @@ export function BattleStage({
 
   const sideA = battle.setup.sides.A;
   const sideB = battle.setup.sides.B;
+  const player = sideB.isPlayer && !sideA.isPlayer ? sideB : sideA;
+  const availableTactics = TACTIC_LIST.filter((tactic) => !tactic.teamOnly || battle.setup.format === '2v2');
+
+  if (battle.phase === 'prep') {
+    return (
+      <section className={cn('min-w-0 space-y-4', className)} aria-label="Battle preparation">
+        <header className="game-case px-3 py-2.5 sm:px-4">
+          <h2 className="game-page-title">{venue?.name ?? 'Battle Stage'}</h2>
+          <p className="mt-1 wrap-break-word font-game text-lg">
+            <strong className="text-teal">{sideA.displayName}</strong> vs <strong className="text-crimson">{sideB.displayName}</strong>
+          </p>
+        </header>
+        {errorMsg && <p role="alert" className="game-case p-3 text-crimson">{errorMsg}</p>}
+        <PenGamePrep setup={battle.setup} onSpend={runPrepAction} onEnter={() => runPrepAction()} />
+      </section>
+    );
+  }
+
   const sideAMcs: MC[] = sideA.mcIds
     .map((id) => getMcById(state, id))
     .filter((m): m is MC => Boolean(m));
   const sideBMcs: MC[] = sideB.mcIds
     .map((id) => getMcById(state, id))
     .filter((m): m is MC => Boolean(m));
+  const playerMcs = player.side === 'A' ? sideAMcs : sideBMcs;
 
   const revealedEvents = battle.log.slice(0, battle.playbackCursor);
   const unrevealedHype = battle.log
@@ -456,7 +561,7 @@ export function BattleStage({
   );
   const latestEvent = revealedEvents[revealedEvents.length - 1];
   const currentRoundObj = battle.rounds.find(
-    (r) => r.number === battle.currentRound,
+    (r) => r.number === (latestEvent?.round ?? battle.currentRound),
   );
   const hostCall = ['host_call','round_start','time_call','verdict'].includes(latestEvent?.kind ?? '');
   const speaker = hostCall ? undefined : latestEvent?.mcId
@@ -481,7 +586,7 @@ export function BattleStage({
             : null);
 
   const isBeatPulse = currentBeat.bpm > 0 && beatPhase % 2 === 0;
-  const winnerFromResult = completedResult?.verdict.winner;
+  const winnerFromResult = replayResult && battle.phase === 'done' ? replayResult.verdict.winner : completedResult?.verdict.winner;
 
   const showStrategyPanel =
     battle.phase === 'choose_tactic' ||
@@ -493,8 +598,8 @@ export function BattleStage({
 
   return (
     <section
-      aria-label="Live Battle Stage"
-      className={cn('space-y-4', className)}
+      aria-label={replayResult ? 'Battle Replay Stage' : 'Live Battle Stage'}
+      className={cn('min-w-0 space-y-4', className)}
     >
       {/* Top Arena Header Bar */}
       <header className="game-case flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
@@ -504,7 +609,7 @@ export function BattleStage({
               {venue?.name ?? 'FLIPTOP STAGE'}
             </h2>
             <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-xs text-foreground tabular-nums">
-              Round {battle.currentRound}/3
+              {battle.currentRound === 4 ? 'Overtime' : `Round ${battle.currentRound}/3`}
             </span>
             <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-xs text-muted-foreground">
               {battle.setup.format}
@@ -522,6 +627,7 @@ export function BattleStage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {replayResult && <Button variant="outline" onClick={onClose}>Back to History</Button>}
           {/* Beat / BPM badge */}
           <div
             className={cn(
@@ -615,7 +721,7 @@ export function BattleStage({
               <img key={latestEvent?.id} alt="Host" src={host.src} className={cn('pixel', !reducedMotion &&
                 hostCall && 'host-call')} />
             </div>}
-            {boostedEvent && boostedEvent === latestEvent?.id && <div aria-hidden="true" className="crowd-confetti">{Array.from({length: 12}, (_, i) =>
+            {!reducedMotion && ['On beat!', 'Live flip!'].includes(latestEvent?.popup ?? '') && <div aria-hidden="true" className="crowd-confetti">{Array.from({length: 12}, (_, i) =>
               <i key={i} style={{left: (8 + i * 7) + '%', top: (12 + i % 3 * 8) + '%'}} />)}</div>}
             {/* Side A Corner */}
             <div className="flex min-w-0 flex-col items-start gap-2">
@@ -665,7 +771,7 @@ export function BattleStage({
                         <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                           <div
                             className={cn(
-                              'h-full transition-all',
+                              'h-full transition-[width]',
                               stm < 25 ? 'bg-crimson' : stm < 50 ? 'bg-warning' : 'bg-teal',
                             )}
                             style={{ width: `${stm}%` }}
@@ -726,7 +832,7 @@ export function BattleStage({
                         <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                           <div
                             className={cn(
-                              'h-full transition-all',
+                              'h-full transition-[width]',
                               stm < 25 ? 'bg-crimson' : stm < 50 ? 'bg-warning' : 'bg-crimson/80',
                             )}
                             style={{ width: `${stm}%` }}
@@ -756,7 +862,7 @@ export function BattleStage({
             <div className={cn("battle-speech flex items-start gap-3", speakerSide === 'B' && "flex-row-reverse text-right")}>
               {speaker && <McPortrait appearance={speaker.appearance} facing={speakerSide === 'B' ? 'left' : 'right'} anim={latestEvent.kind === 'choke' ? 'choke' : latestEvent.kind === 'punchline' ? 'hype' : 'rap'} />}
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span
                     className={cn(
                       'font-[family-name:var(--font-pixel)] text-[11px]',
@@ -782,7 +888,7 @@ export function BattleStage({
                     </span>
                   )}
                 </div>
-                <p className="text-sm sm:text-base font-medium text-foreground leading-relaxed">
+                <p className="wrap-break-word text-sm sm:text-base font-medium text-foreground leading-relaxed">
                   “{latestEvent.text}”
                 </p>
               </div>
@@ -803,7 +909,7 @@ export function BattleStage({
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Corner ready. Pick your Round {battle.currentRound} strategy below to drop the beat.
+              {replayResult ? 'Replay starting…' : 'Corner ready. Pick your tactic to drop the beat.'}
             </p>
           )}
         </div>
@@ -822,12 +928,20 @@ export function BattleStage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-game text-xl font-bold text-foreground sm:text-2xl">
-                Pick a tactic · Round {battle.currentRound}
+                Pick a tactic · {battle.currentRound === 4 ? 'Overtime' : `Round ${battle.currentRound}`}
               </h3>
               <p className="text-sm text-muted-foreground">
-                Keep an eye on {sideA.displayName}’s stamina.
+                {battle.currentRound === 4
+                  ? 'The regulation ballots were close. This extra round decides the match.'
+                  : `Keep an eye on ${player.displayName}’s stamina.`}
               </p>
+              {battle.setup.format === '2v2' && (
+                <p className="font-game font-semibold text-teal">Team chemistry {getTeamChemistry(state, player.mcIds)}/100</p>
+              )}
             </div>
+            <Button variant="outline" aria-pressed={manualTiming} onClick={() => setManualTiming(!manualTiming)}>
+              {manualTiming ? 'Manual timing' : 'Auto timing'}
+            </Button>
             {(battle.phase === 'intro' || battle.phase === 'face_off') && (
               <button
                 type="button"
@@ -841,22 +955,22 @@ export function BattleStage({
           </div>
 
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-            {TACTIC_LIST.map((tactic) => {
-              const beatsNames = tactic.beats
-                .map((id) => TACTICS[id].name)
+            {availableTactics.map((tactic) => {
+              const beatsNames = availableTactics.filter((entry) => beatsTactic(tactic.id, entry.id))
+                .map((entry) => entry.name)
                 .join(', ');
-              const weakNames = getWeakAgainst(tactic.id)
-                .map((id) => TACTICS[id].name)
+              const weakNames = availableTactics.filter((entry) => beatsTactic(entry.id, tactic.id))
+                .map((entry) => entry.name)
                 .join(', ');
               const fitsBeat = currentBeat.suits.includes(tactic.id);
-              const favoredBySide = sideAMcs.some((mc) =>
+              const favoredBySide = playerMcs.some((mc) =>
                 tactic.favoredBy.includes(mc.archetype),
               );
-              const isKnown = sideAMcs.some((mc) =>
+              const isKnown = tactic.teamOnly || playerMcs.some((mc) =>
                 mc.knownTactics.includes(tactic.id),
               );
               const minStamina = Math.min(
-                ...sideAMcs.map((mc) => battle.stamina[mc.id] ?? 100),
+                ...playerMcs.map((mc) => battle.stamina[mc.id] ?? 100),
               );
               const highChokeWarning =
                 minStamina < tactic.staminaCost + 12 ||
@@ -940,20 +1054,28 @@ export function BattleStage({
           <details className="rounded border border-border bg-muted px-3 sm:hidden">
             <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-teal">Tactic guide</summary>
             <dl className="space-y-3 pb-3 text-sm">
-              {TACTIC_LIST.map((tactic) => (
+              {availableTactics.map((tactic) => (
                 <div key={tactic.id}>
                   <dt className="font-game text-base font-semibold">{tactic.name}</dt>
                   <dd>{tactic.description}</dd>
-                  <dd className="text-teal">Beats {tactic.beats.map((id) => TACTICS[id].name).join(', ')}.</dd>
-                  <dd className="text-crimson">Weak against {getWeakAgainst(tactic.id).map((id) => TACTICS[id].name).join(', ')}.</dd>
+                  <dd className="text-teal">Beats {availableTactics.filter((entry) => beatsTactic(tactic.id, entry.id)).map((entry) => entry.name).join(', ')}.</dd>
+                  <dd className="text-crimson">Weak against {availableTactics.filter((entry) => beatsTactic(entry.id, tactic.id)).map((entry) => entry.name).join(', ')}.</dd>
                 </div>
               ))}
             </dl>
           </details>
         </div>
       )}
+      {showStrategyPanel && battle.currentRound === 1 && (
+        <div className="game-case p-3 sm:p-4"><JudgePanel ids={battle.setup.judgeIds} /></div>
+      )}
 
       {/* PHASE 2: Live Verse Playback Controls */}
+      {cue && !playbackPaused && (
+        <RhythmWindow key={cue.event.id} kind={cue.kind} beatPhase={beatPhase} beatStartedAt={beatStartedAt}
+          beatMs={currentBeat.bpm > 0 ? 60000 / currentBeat.bpm : 750}
+          reducedMotion={reducedMotion} onResolve={handleTiming} />
+      )}
       {(battle.phase === 'round_playing' || battle.phase === 'between_rounds') && (
         <div className="battle-playback-controls rounded-md border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
@@ -961,20 +1083,22 @@ export function BattleStage({
             <span>
               {battle.phase === 'between_rounds'
                 ? `Round ${battle.currentRound} complete.`
-                : `Live playback — Event ${battle.playbackCursor}/${battle.log.length}`}
+                : `${replayResult ? 'Replay' : 'Live playback'} · Event ${battle.playbackCursor}/${battle.log.length}`}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {battle.phase === 'round_playing' && (
               <>
-                {!playbackPaused && latestEvent && ['bar','punchline','rebuttal','recover'].includes(latestEvent.kind) &&
-                  <CrowdCue key={latestEvent.id} rebuttal={latestEvent.kind === 'rebuttal' || latestEvent.side === 'B'}
-                    used={boostedEvent === latestEvent.id} onReact={() => setBoostedEvent(latestEvent.id)} />}
+                {!replayResult && (
+                  <Button variant="outline" aria-pressed={manualTiming} onClick={() => setManualTiming(!manualTiming)}>
+                    {manualTiming ? 'Manual timing' : 'Auto timing'}
+                  </Button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPlaybackPaused((p) => !p)}
-                  className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
                 >
                   {playbackPaused ? (
                     <>
@@ -992,8 +1116,9 @@ export function BattleStage({
                 <button
                   type="button"
                   onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+                  aria-label={`Playback speed ${speed}x`}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded border px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs tabular-nums',
+                    'inline-flex min-h-11 items-center gap-1 rounded border px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs tabular-nums',
                     speed === 2
                       ? 'border-gold/60 bg-gold/15 text-gold'
                       : 'border-border bg-secondary text-foreground hover:bg-accent',
@@ -1005,21 +1130,21 @@ export function BattleStage({
 
                 <button
                   type="button"
-                  onClick={() => actions.advancePlayback(1)}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-secondary px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
+                  onClick={advance}
+                  className="inline-flex min-h-11 items-center gap-1 rounded border border-border bg-secondary px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
                 >
                   <StepForward className="h-3.5 w-3.5" />
                   Next
                 </button>
 
-                <button
+                {!replayResult && <button
                   type="button"
                   onClick={() => actions.skipRound()}
-                  className="inline-flex items-center gap-1.5 rounded border border-gold/50 bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-gold hover:bg-accent"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/50 bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
                 >
                   <SkipForward className="h-3.5 w-3.5" />
                   Skip Round
-                </button>
+                </button>}
               </>
             )}
 
@@ -1036,9 +1161,19 @@ export function BattleStage({
           </div>
         </div>
       )}
+      {!replayResult && <p role="status" className={cn('font-game text-sm text-teal', !timingFeedback && 'sr-only')}>{timingFeedback}</p>}
+      {replayResult && battle.phase === 'done' && (
+        <div className="game-case flex flex-wrap items-center justify-between gap-2 p-3">
+          <p className="font-game text-lg font-bold">{replayResult.verdict.callout}</p>
+          <Button variant="outline" onClick={() => {
+            setPlaybackPaused(false);
+            setReplayCursor(0);
+          }}>Replay Again</Button>
+        </div>
+      )}
 
       {/* PHASE 3: Judging & Verdict */}
-      {(battle.phase === 'judging' || battle.phase === 'verdict' || battle.phase === 'done') && (
+      {!replayResult && (battle.phase === 'judging' || battle.phase === 'verdict' || battle.phase === 'done') && (
         <div className="space-y-4">
           {latestCompletedResult ? (
             <div className="space-y-4">
@@ -1063,13 +1198,13 @@ export function BattleStage({
                     TIME! JUDGES DELIBERATING
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Three FlipTop judges are locking their scorecards across all 3 rounds.
+                    {battle.currentRound === 4 ? 'The judges are scoring the overtime round.' : 'Three judges are locking their scorecards across all 3 rounds.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleFinishBattle}
-                  className="inline-flex items-center gap-2 rounded border border-gold/60 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
+                  className="inline-flex min-h-11 items-center gap-2 rounded border border-gold/60 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
                 >
                   <Trophy className="h-4 w-4" />
                   Reveal Official Verdict
@@ -1105,7 +1240,7 @@ export function BattleStage({
                       className="rounded border border-border bg-secondary/35 px-3 py-2 flex items-center justify-between"
                     >
                       <span className="font-[family-name:var(--font-game)] text-muted-foreground">
-                        R{r.number}
+                        {r.number === 4 ? 'OT' : `R${r.number}`}
                       </span>
                       <span className="text-teal font-semibold">
                         {Math.round(r.performances.A.score)}
@@ -1127,7 +1262,7 @@ export function BattleStage({
       <div className="rounded-md border border-border bg-card p-3 space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
-            Live Battle Feed
+            {replayResult ? 'Replay Feed' : 'Live Battle Feed'}
           </h3>
           <span className="text-xs text-muted-foreground tabular-nums">
             {revealedEvents.length} lines
@@ -1143,7 +1278,7 @@ export function BattleStage({
           ) : (
             revealedEvents.map((ev) => {
               const speaker = ev.mcId
-                ? getMcById(state as GameState, ev.mcId)?.stageName
+                ? getMcById(state, ev.mcId)?.stageName
                 : ev.side === 'A'
                   ? sideA.displayName
                   : ev.side === 'B'
@@ -1157,10 +1292,10 @@ export function BattleStage({
                     getEventLogTone(ev),
                   )}
                 >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-[family-name:var(--font-game)] text-[11px] opacity-80 tabular-nums">
-                        R{ev.round}
+                        {ev.round === 4 ? 'OT' : `R${ev.round}`}
                       </span>
                       <span className="font-[family-name:var(--font-game)] font-semibold">
                         {speaker}
@@ -1171,7 +1306,7 @@ export function BattleStage({
                         </span>
                       )}
                     </div>
-                    <p className="leading-snug">{ev.text}</p>
+                    <p className="wrap-break-word leading-snug">{ev.text}</p>
                   </div>
                   {ev.hypeDelta !== 0 && (
                     <span className="shrink-0 font-[family-name:var(--font-game)] tabular-nums">
@@ -1186,17 +1321,4 @@ export function BattleStage({
       </div>
     </section>
   );
-}
-
-function CrowdCue({ rebuttal, used, onReact }: {rebuttal: boolean; used: boolean; onReact: () => void}) {
-  const [open, setOpen] = useState(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setOpen(false), 1400);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!open || used) return null;
-  return <button type="button" className="crowd-cue" onClick={() => {
-    audioEngine.playSfx(rebuttal ? 'airhorn' : 'crowd_pop');
-    onReact();
-  }}>{rebuttal ? 'DROP REBUTTAL!' : 'HYPE IT UP!'}</button>;
 }

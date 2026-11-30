@@ -3,10 +3,14 @@ import {
   BEATS,
   JUDGE_COMMENTS,
   JUDGES,
+  PEN_PREP,
   POPUP_LINES,
+  RIVAL_CALLBACK_BARS,
   TACTICS,
+  TIEBREAKER_BARS,
   TRAITS,
   VENUES_BY_ID,
+  beatsTactic,
 } from '@/data';
 import { createRng, hashSeed, type Rng } from '@/lib/rng';
 import {
@@ -15,6 +19,7 @@ import {
   HYPE_MAX,
   HYPE_MIN,
   type BarLine,
+  type BarLanguage,
   type BattleEvent,
   type BattleResult,
   type BattleRound,
@@ -40,6 +45,40 @@ import { MOOD_IMPACT } from './personality';
 import { grudgeCallback, GRUDGE_PURSE_MULTIPLIER } from './rivalry';
 import { clamp, getStaffSkillSum } from './utils';
 
+const TACTIC_BARS = Object.fromEntries(BATTLE_TACTICS.map((tactic) => [
+  tactic, BAR_LINES.filter((bar) => bar.tactic === tactic),
+])) as Record<BattleTactic, BarLine[]>;
+const VERSE_LANGUAGES: BarLanguage[] = ['taglish', 'tagalog', 'english', 'bisaya'];
+type VerseSpeaker = Pick<MC, 'id' | 'stageName' | 'hometown' | 'traits' | 'signatureLines'>;
+
+export function teamKey(ids: readonly ID[]): string {
+  return JSON.stringify([...ids].sort());
+}
+
+export function getTeamChemistry(state: GameState | undefined, ids: readonly ID[]): number {
+  return ids.length === 2 ? state?.battles.chemistry[teamKey(ids)] ?? 0 : 0;
+}
+
+export function recordTeamChemistry(state: GameState, setup: BattleSetup): void {
+  if (setup.format !== '2v2') return;
+  for (const side of [setup.sides.A, setup.sides.B]) {
+    const key = teamKey(side.mcIds);
+    state.battles.chemistry[key] = Math.min(100, (state.battles.chemistry[key] ?? 0) + 8);
+  }
+}
+
+export function getBattleRoundBeat(setup: BattleSetup, round: RoundNumber): BeatDef {
+  return BEATS.find((beat) => beat.id === setup.beatIds[round - 1]) ?? BEATS[0]!;
+}
+
+export function getBattleReplay(rounds: BattleRound[]): BattleResult['replay'] {
+  const firstRound = rounds[0];
+  const openingHype = firstRound
+    ? firstRound.hypeAfter - firstRound.events.reduce((sum, event) => sum + event.hypeDelta, 0)
+    : 0;
+  return { openingHype };
+}
+
 function pickPopup(
   rng: Rng,
   trigger: PopupLine['trigger'],
@@ -59,39 +98,34 @@ function interpolateBar(
   text: string,
   selfMc: Pick<MC, 'stageName' | 'hometown'>,
   oppMc: Pick<MC, 'stageName' | 'hometown'>,
+  stat: number,
 ): string {
   return text
     .replaceAll('{self}', selfMc.stageName)
     .replaceAll('{opp}', oppMc.stageName)
+    .replaceAll('{opponent}', oppMc.stageName)
     .replaceAll('{hometown}', selfMc.hometown)
-    .replaceAll('{oppHometown}', oppMc.hometown);
+    .replaceAll('{oppHometown}', oppMc.hometown)
+    .replaceAll('{stat}', String(Math.round(stat)));
 }
 
 function pickBarLine(
   rng: Rng,
   tactic: BattleTactic,
   powerTarget: 1 | 2 | 3,
-  mc: MC,
+  mc: VerseSpeaker,
   usedBarIds: Set<ID>,
 ): BarLine {
-  const pool = BAR_LINES.filter((b) => b.tactic === tactic);
-  const unused = pool.filter((b) => !usedBarIds.has(b.id));
-  const candidates = unused.length > 0 ? unused : pool;
-
-  const archetypeMatches = candidates.filter(
-    (b) => b.archetype === mc.archetype && b.power >= powerTarget - 1,
-  );
-  const powerMatches = candidates.filter((b) => b.power === powerTarget);
-
-  let chosen: BarLine;
-  if (archetypeMatches.length > 0 && rng.chance(0.55)) {
-    chosen = rng.pick(archetypeMatches);
-  } else if (powerMatches.length > 0) {
-    chosen = rng.pick(powerMatches);
-  } else {
-    chosen = rng.pick(candidates);
-  }
-
+  const pool = TACTIC_BARS[tactic].filter((bar) => bar.power === powerTarget);
+  const unused = pool.filter((bar) => !usedBarIds.has(bar.id));
+  const candidates = unused.length ? unused : pool;
+  const preferred = mc.traits.includes('bisaya_bars') || ['Cebu', 'Davao', 'Cagayan de Oro'].includes(mc.hometown)
+    ? 'bisaya'
+    : mc.traits.includes('english_heavy') ? 'english' : 'taglish';
+  const mixedLanguage = rng.pick(VERSE_LANGUAGES);
+  const chosenLanguage = rng.chance(0.65) ? preferred : mixedLanguage;
+  const preferredBars = candidates.filter((bar) => bar.language === chosenLanguage);
+  const chosen = rng.pick(preferredBars.length ? preferredBars : candidates);
   usedBarIds.add(chosen.id);
   return chosen;
 }
@@ -102,20 +136,23 @@ export function chooseAiTactic(
   roundNumber: RoundNumber,
   rng: Rng,
   state?: GameState,
+  teamBattle = mcs.length === 2,
 ): BattleTactic {
+  const tactics = BATTLE_TACTICS.filter((tactic) => teamBattle || !TACTICS[tactic].teamOnly);
   const lead = mcs[0];
-  if (!lead) return rng.pick(BATTLE_TACTICS);
+  if (!lead) return rng.pick(tactics);
 
   const weights = new Map<BattleTactic, number>();
   const stats = getEffectiveStats(lead, state);
 
-  for (const tactic of BATTLE_TACTICS) {
+  for (const tactic of tactics) {
     const def = TACTICS[tactic];
     let w = 1;
     if (lead.signatureTactic === tactic) w += 2.2;
     if (lead.knownTactics.includes(tactic)) w += 1.2;
     if (beat.suits.includes(tactic)) w += 1.0;
     if (def.favoredBy.includes(lead.archetype)) w += 1.0;
+    if (def.teamOnly) w += getTeamChemistry(state, mcs.map((mc) => mc.id)) / 25;
     w += (stats[def.primaryStat] + stats[def.secondaryStat]) / 80;
     if (roundNumber === 1 && tactic === 'rebuttal_counter') w *= 0.6;
     if (roundNumber === 3 && tactic === 'haymaker') w *= 1.3;
@@ -128,7 +165,7 @@ export function chooseAiTactic(
     roll -= w;
     if (roll <= 0) return tactic;
   }
-  return lead.signatureTactic;
+  return tactics[tactics.length - 1]!;
 }
 
 interface SideRoundRoll {
@@ -137,6 +174,7 @@ interface SideRoundRoll {
   oppMcs: MC[];
   rawHypeShift: number;
   usedSignature: boolean;
+  primaryStat: number;
 }
 
 function evaluateSideRound(
@@ -151,6 +189,8 @@ function evaluateSideRound(
   roundNumber: RoundNumber,
   staminaMap: Record<ID, number>,
   rng: Rng,
+  prepMultiplier: number,
+  missedPunch: boolean,
 ): SideRoundRoll {
   const mcs = mcIds
     .map((id) => state?.mcs[id])
@@ -160,7 +200,6 @@ function evaluateSideRound(
     .filter((m): m is MC => Boolean(m));
 
   const tacticDef = TACTICS[tactic];
-  const oppDef = TACTICS[oppTactic];
 
   const statList = mcs.map((m) => getEffectiveStats(m, state));
   const hiddenList = mcs.map((m) => getEffectiveHidden(m, state));
@@ -186,18 +225,19 @@ function evaluateSideRound(
     avgStat('delivery') * 0.15 +
     avgStat('presence') * 0.15;
 
-  // 2v2 synergy when teammates complement each other
+  const chemistry = getTeamChemistry(state, mcIds);
   if (mcs.length === 2 && mcs[0]!.archetype !== mcs[1]!.archetype) {
     baseScore *= 1.05;
   }
+  baseScore *= 1 + chemistry * (tacticDef.teamOnly ? 0.0022 : 0.0007);
 
   // RPS counter
   let rpsMult = 1.0;
   let rpsHypeBonus = 0;
-  if (tacticDef.beats.includes(oppTactic)) {
+  if (beatsTactic(tactic, oppTactic)) {
     rpsMult = 1.18;
     rpsHypeBonus = 6;
-  } else if (oppDef.beats.includes(tactic)) {
+  } else if (beatsTactic(oppTactic, tactic)) {
     rpsMult = 0.92;
     rpsHypeBonus = -4;
   }
@@ -271,7 +311,9 @@ function evaluateSideRound(
       stageFrightExtra +
       lowStaminaRisk -
       avgStaminaBefore * 0.1 -
-      freestyleRelief,
+      freestyleRelief -
+      chemistry * (tacticDef.teamOnly ? 0.06 : 0.025) +
+      (missedPunch ? 4 : 0),
     1,
     55,
   );
@@ -299,6 +341,7 @@ function evaluateSideRound(
         traitMult *
         moodMult *
         staminaMult *
+        prepMultiplier *
         chokeMult *
         variance +
         bisayaVenueBonus) *
@@ -351,11 +394,13 @@ function evaluateSideRound(
       staminaBefore: Math.round(avgStaminaBefore),
       staminaAfter: avgStaminaAfter,
       hypeGenerated: rawHype,
+      penGame: avgStat('bars') * chokeMult,
     },
     mcs,
     oppMcs,
     rawHypeShift: rawHype,
-    usedSignature: roundNumber >= 2 && rng.chance(0.45),
+    usedSignature: rng.chance(0.45) && roundNumber >= 2,
+    primaryStat: avgStat(tacticDef.primaryStat),
   };
 }
 
@@ -370,6 +415,8 @@ export function generateBattleRound(params: {
   startSeq: number;
   usedBarIds: Set<ID>;
   rng: Rng;
+  missedPunch?: boolean;
+  previousOpponentTactic?: BattleTactic;
 }): { round: BattleRound; nextSeq: number } {
   const {
     state,
@@ -401,9 +448,13 @@ export function generateBattleRound(params: {
     } satisfies VenueDef);
 
   const r1First: Side = hashSeed(`${setup.seed}:coin`) % 2 === 0 ? 'A' : 'B';
-  const firstSide: Side =
-    roundNumber === 2 ? (r1First === 'A' ? 'B' : 'A') : r1First;
+  const firstSide: Side = roundNumber % 2 === 0 ? (r1First === 'A' ? 'B' : 'A') : r1First;
   const secondSide: Side = firstSide === 'A' ? 'B' : 'A';
+  const playerSide = setup.sides.A.isPlayer ? 'A' : setup.sides.B.isPlayer ? 'B' : undefined;
+  const prepActivity = setup.penPrep?.map((choice) => PEN_PREP[choice])
+    .find((activity) => activity?.round === roundNumber);
+  const prep = prepActivity?.scoreMultiplier ?? 1;
+  const verseSeed = rng.int(0, 0xffffffff);
 
   const rollA = evaluateSideRound(
     state,
@@ -417,6 +468,8 @@ export function generateBattleRound(params: {
     roundNumber,
     staminaMap,
     rng,
+    playerSide === 'A' ? prep : 1,
+    playerSide === 'A' && Boolean(params.missedPunch),
   );
 
   const rollB = evaluateSideRound(
@@ -431,6 +484,8 @@ export function generateBattleRound(params: {
     roundNumber,
     staminaMap,
     rng,
+    playerSide === 'B' ? prep : 1,
+    playerSide === 'B' && Boolean(params.missedPunch),
   );
 
   const rolls: Record<Side, SideRoundRoll> = { A: rollA, B: rollB };
@@ -468,31 +523,32 @@ export function generateBattleRound(params: {
 
   pushEvent({
     kind: 'round_start',
-    text: `Round ${roundNumber} (${beat.name}) — unang babanat: ${setup.sides[firstSide].displayName}!`,
+    text: `${roundNumber === 4 ? 'Overtime' : `Round ${roundNumber}`} (${beat.name}) — unang babanat: ${setup.sides[firstSide].displayName}!`,
     hypeDelta: 0,
     impact: 0.35,
-    popup: pickPopup(rng, 'round_start', roundNumber),
+    popup: roundNumber === 4 ? 'Overtime!' : pickPopup(rng, 'round_start', roundNumber),
   });
 
   const emitSideVerse = (side: Side) => {
+    const rng = createRng(hashSeed(`${verseSeed}:${side}`));
     const roll = rolls[side];
     const dir = side === 'A' ? 1 : -1;
     const tactic = roll.performance.tactic;
     const oppMcs = roll.oppMcs;
     const totalHypeMagnitude = Math.abs(roll.rawHypeShift);
     const sign = roll.rawHypeShift >= 0 ? dir : -dir;
-    const callback = roundNumber === 1 ? grudgeCallback(setup, side) : undefined;
+    const callback = roundNumber <= 2 ? grudgeCallback(setup, side) : undefined;
+    const combo = TACTICS[tactic].teamOnly;
 
-    const getSpeaker = (idx: number): MC =>
+    const getSpeaker = (idx: number): VerseSpeaker =>
       roll.mcs[idx % Math.max(1, roll.mcs.length)] ??
-      ({
-        id: setup.sides[side].mcIds[0] ?? 'mc-unknown',
-        name: setup.sides[side].displayName,
+      {
+        id: setup.sides[side].mcIds[idx % Math.max(1, setup.sides[side].mcIds.length)] ?? 'mc-unknown',
         stageName: setup.sides[side].displayName,
         hometown: 'Tondo',
-        archetype: 'lyricist',
+        traits: [],
         signatureLines: [],
-      } as unknown as MC);
+      };
 
     const oppLead: Pick<MC, 'stageName' | 'hometown'> =
       oppMcs[0] ?? {
@@ -500,25 +556,69 @@ export function generateBattleRound(params: {
         hometown: 'Manila',
       };
 
+    const bar1Mc = getSpeaker(0);
+    const bar2Mc = getSpeaker(1);
+    const closerMc = getSpeaker(combo ? 1 : 2);
+    const line = (text: string, speaker: VerseSpeaker) => interpolateBar(text, speaker, oppLead, roll.primaryStat);
+
+    // Draw every verse slot before branching on a choke or the player's timing input.
+    const bar1 = pickBarLine(rng, tactic, 1, bar1Mc, usedBarIds);
+    const bar2 = pickBarLine(rng, tactic, 2, bar2Mc, usedBarIds);
+    const closerBar = pickBarLine(rng, tactic, 3, closerMc, usedBarIds);
+    const signature = closerMc.signatureLines.length ? rng.pick(closerMc.signatureLines) : undefined;
+    const rebuttalPopup = pickPopup(rng, 'rebuttal');
+    const chokePopup = pickPopup(rng, 'choke');
+    const booPopup = pickPopup(rng, 'crowd_boo');
+    const punchPopup = pickPopup(rng, 'big_punchline');
+    const crowdPopup = pickPopup(rng, 'crowd_pop');
+    const timePopup = pickPopup(rng, 'time_call');
+    const callbackKind = !setup.grudge?.previousWinner ? 'callout'
+      : setup.grudge.previousWinner === side ? 'defend' : 'avenge';
+    const alternateCallback = rng.pick(RIVAL_CALLBACK_BARS[callbackKind]);
+    const overtimeLine = rng.pick(TIEBREAKER_BARS);
+    let openingText = line(bar1.text, bar1Mc);
+    if (roundNumber === 4) {
+      openingText = line(overtimeLine, bar1Mc);
+    } else if (callback && roundNumber === 1) {
+      openingText = callback.text;
+    } else if (callback) {
+      const speaker = roll.mcs.find((mc) => mc.id === callback.speakerId) ?? bar1Mc;
+      const rivalId = side === 'A' ? setup.grudge?.rivalId : setup.grudge?.mcId;
+      const rival = oppMcs.find((mc) => mc.id === rivalId) ?? oppLead;
+      openingText = interpolateBar(alternateCallback, speaker, rival, roll.primaryStat);
+    }
+    const firstKind = tactic === 'rebuttal_counter' ? 'rebuttal' : 'bar';
+    pushEvent({
+      kind: firstKind,
+      side,
+      mcId: callback?.speakerId ?? bar1Mc.id,
+      text: openingText,
+      barId: bar1.id,
+      hypeDelta: dir * 2,
+      impact: firstKind === 'rebuttal' ? 0.7 : 0.4,
+      popup: firstKind === 'rebuttal' ? rebuttalPopup : undefined,
+    });
+    pushEvent({
+      kind: setup.format === '2v2' ? 'handoff' : 'bar',
+      side,
+      mcId: bar2Mc.id,
+      text: line(bar2.text, bar2Mc),
+      barId: bar2.id,
+      hypeDelta: dir * 2,
+      impact: 0.45,
+      timingCue: side === playerSide && roll.performance.choke !== 'blank' ? 'punchline' : undefined,
+      popup: combo ? 'Mic handoff' : undefined,
+    });
+
     if (roll.performance.choke === 'blank') {
-      const speaker = getSpeaker(0);
-      const opener = pickBarLine(rng, tactic, 1, speaker, usedBarIds);
-      pushEvent({
-        kind: 'bar',
-        side,
-        mcId: callback?.speakerId ?? speaker.id,
-        text: callback?.text ?? interpolateBar(opener.text, speaker, oppLead),
-        hypeDelta: dir * 2,
-        impact: 0.25,
-      });
       pushEvent({
         kind: 'choke',
         side,
-        mcId: speaker.id,
-        text: `Nablangko si ${speaker.stageName}! Tahimik ang mic sa gitna ng verse...`,
+        mcId: bar2Mc.id,
+        text: `Nablangko si ${bar2Mc.stageName}! Tahimik ang mic sa gitna ng verse...`,
         hypeDelta: -dir * 12,
         impact: 0.85,
-        popup: pickPopup(rng, 'choke'),
+        popup: chokePopup,
       });
       pushEvent({
         kind: 'crowd',
@@ -526,7 +626,7 @@ export function generateBattleRound(params: {
         text: 'Napa-ubo ang crowd — sayang ang momentum!',
         hypeDelta: -dir * 6,
         impact: 0.6,
-        popup: pickPopup(rng, 'crowd_boo'),
+        popup: booPopup,
       });
       pushEvent({
         kind: 'time_call',
@@ -534,35 +634,10 @@ export function generateBattleRound(params: {
         text: 'Time! Bitiwan ang mic!',
         hypeDelta: 0,
         impact: 0.3,
-        popup: pickPopup(rng, 'time_call'),
+        popup: timePopup,
       });
       return;
     }
-
-    const bar1Mc = getSpeaker(0);
-    const bar1 = pickBarLine(rng, tactic, 2, bar1Mc, usedBarIds);
-    const firstKind =
-      tactic === 'rebuttal_counter' ? 'rebuttal' : 'bar';
-    pushEvent({
-      kind: firstKind,
-      side,
-      mcId: callback?.speakerId ?? bar1Mc.id,
-      text: callback?.text ?? interpolateBar(bar1.text, bar1Mc, oppLead),
-      hypeDelta: sign * Math.max(2, Math.round(totalHypeMagnitude * 0.25)),
-      impact: firstKind === 'rebuttal' ? 0.7 : 0.4,
-      popup: firstKind === 'rebuttal' ? pickPopup(rng, 'rebuttal') : undefined,
-    });
-
-    const bar2Mc = getSpeaker(1);
-    const bar2 = pickBarLine(rng, tactic, 2, bar2Mc, usedBarIds);
-    pushEvent({
-      kind: 'bar',
-      side,
-      mcId: bar2Mc.id,
-      text: interpolateBar(bar2.text, bar2Mc, oppLead),
-      hypeDelta: sign * Math.max(2, Math.round(totalHypeMagnitude * 0.25)),
-      impact: 0.45,
-    });
 
     if (roll.performance.choke === 'stumble') {
       pushEvent({
@@ -572,7 +647,7 @@ export function generateBattleRound(params: {
         text: `Nadulas sa linya si ${bar2Mc.stageName} — sandaling napahinto!`,
         hypeDelta: -dir * 7,
         impact: 0.6,
-        popup: pickPopup(rng, 'choke'),
+        popup: chokePopup,
       });
       pushEvent({
         kind: 'recover',
@@ -584,27 +659,17 @@ export function generateBattleRound(params: {
       });
     }
 
-    const closerMc = getSpeaker(2);
-    let closerText: string;
-    if (
-      roll.usedSignature &&
-      closerMc.signatureLines &&
-      closerMc.signatureLines.length > 0
-    ) {
-      closerText = rng.pick(closerMc.signatureLines);
-    } else {
-      const closerBar = pickBarLine(rng, tactic, 3, closerMc, usedBarIds);
-      closerText = interpolateBar(closerBar.text, closerMc, oppLead);
-    }
+    const closerText = roll.usedSignature && signature && !combo ? signature : line(closerBar.text, closerMc);
 
     pushEvent({
       kind: 'punchline',
       side,
       mcId: closerMc.id,
       text: closerText,
-      hypeDelta: sign * Math.max(3, Math.round(totalHypeMagnitude * 0.35)),
+      barId: closerBar.id,
+      hypeDelta: sign * Math.max(3, Math.round(totalHypeMagnitude * 0.6)),
       impact: 0.9,
-      popup: pickPopup(rng, 'big_punchline'),
+      popup: punchPopup,
     });
 
     pushEvent({
@@ -614,9 +679,9 @@ export function generateBattleRound(params: {
         roll.rawHypeShift >= 12
           ? `Sumabog ang ${venue.name}!`
           : `Nag-ingay ang crowd para kay ${setup.sides[side].displayName}!`,
-      hypeDelta: sign * Math.max(1, Math.round(totalHypeMagnitude * 0.15)),
+      hypeDelta: sign * Math.max(1, Math.round(totalHypeMagnitude * 0.4)),
       impact: roll.rawHypeShift >= 12 ? 0.8 : 0.45,
-      popup: pickPopup(rng, 'crowd_pop'),
+      popup: crowdPopup,
     });
 
     pushEvent({
@@ -625,7 +690,9 @@ export function generateBattleRound(params: {
       text: 'Time! Oras na!',
       hypeDelta: 0,
       impact: 0.3,
-      popup: pickPopup(rng, 'time_call'),
+      popup: timePopup,
+      timingCue: playerSide && side !== playerSide &&
+        (tactic === 'personals' || tactic === params.previousOpponentTactic) ? 'rebuttal' : undefined,
     });
   };
 
@@ -634,7 +701,7 @@ export function generateBattleRound(params: {
 
   pushEvent({
     kind: 'round_end',
-    text: `Tapos ang Round ${roundNumber}!`,
+    text: roundNumber === 4 ? 'Time! Tapos ang overtime!' : `Tapos ang Round ${roundNumber}!`,
     hypeDelta: 0,
     impact: 0.35,
     popup: pickPopup(rng, 'round_end'),
@@ -671,55 +738,40 @@ export function scoreBattleRounds(
   judges: JudgeScorecard[];
   crowd: CrowdScorecard;
   verdict: BattleVerdict;
+  needsOvertime: boolean;
 } {
-  const judgeDefs = setup.judgeIds
-    .map((id) => JUDGES.find((j) => j.id === id))
-    .filter((j): j is JudgeDef => Boolean(j));
+  const judgeDefs = [0, 1, 2].map((index) =>
+    JUDGES.find((judge) => judge.id === setup.judgeIds[index]) ?? JUDGES[index]!,
+  );
 
-  while (judgeDefs.length < 3) {
-    judgeDefs.push(JUDGES[judgeDefs.length % JUDGES.length]!);
-  }
+  const scorePerformance = (p: RoundPerformance, judge: JudgeDef) => {
+    const chokePenalty = p.choke === 'blank' ? judge.blankPenalty : p.choke === 'stumble' ? judge.stumblePenalty : 0;
+    return p.score * (judge.tacticWeights[p.tactic] ?? 1) +
+      (p.penGame ?? p.score * 0.5) * (judge.barsWeight ?? 0) +
+      p.hypeGenerated * judge.crowdInfluence * 0.8 -
+      (chokePenalty ?? 0);
+  };
 
-  const judges: JudgeScorecard[] = judgeDefs.slice(0, 3).map((judge) => {
-    const roundWinners: Side[] = [];
-    let prevHype = 0;
-
-    for (const round of rounds) {
-      const pA = round.performances.A;
-      const pB = round.performances.B;
-      const wA = judge.tacticWeights[pA.tactic] ?? 1.0;
-      const wB = judge.tacticWeights[pB.tactic] ?? 1.0;
-
-      const hypeDeltaThisRound = round.hypeAfter - prevHype;
-      prevHype = round.hypeAfter;
-
-      const jitter = judge.persona === 'wildcard' ? rng.float(-12, 12) : rng.float(-3, 3);
-      const scoreA =
-        pA.score * wA + Math.max(0, hypeDeltaThisRound) * judge.crowdInfluence * 0.45;
-      const scoreB =
-        pB.score * wB + Math.max(0, -hypeDeltaThisRound) * judge.crowdInfluence * 0.45;
-
-      let winner: Side;
-      if (Math.abs(scoreA + jitter - scoreB) < 0.01) {
-        winner = pA.score >= pB.score ? 'A' : 'B';
-      } else {
-        winner = scoreA + jitter > scoreB ? 'A' : 'B';
-      }
-      roundWinners.push(winner);
-    }
-
+  const judges: JudgeScorecard[] = judgeDefs.map((judge) => {
+    const jitterRange = judge.persona === 'wildcard' ? 12 : 3;
+    const vote = (round: BattleRound | undefined): Side => {
+      const jitter = rng.float(-jitterRange, jitterRange);
+      if (!round) return 'A';
+      const { A, B } = round.performances;
+      return scorePerformance(A, judge) + jitter >= scorePerformance(B, judge) ? 'A' : 'B';
+    };
+    const roundWinners: JudgeScorecard['roundWinners'] = [vote(rounds[0]), vote(rounds[1]), vote(rounds[2])];
+    const overtime = rounds[3];
+    const overtimeWinner = vote(overtime);
     const aRounds = roundWinners.filter((w) => w === 'A').length;
-    const overall: Side = aRounds >= 2 ? 'A' : 'B';
+    const overall: Side = overtime ? overtimeWinner : aRounds >= 2 ? 'A' : 'B';
     const winnerName = setup.sides[overall].displayName;
     const comment = rng.pick(JUDGE_COMMENTS).replaceAll('{winner}', winnerName);
 
     return {
       judgeId: judge.id,
-      roundWinners: [
-        roundWinners[0] ?? 'A',
-        roundWinners[1] ?? 'A',
-        roundWinners[2] ?? 'A',
-      ],
+      roundWinners,
+      ...(overtime ? { overtimeWinner } : {}),
       overall,
       comment,
     };
@@ -729,8 +781,9 @@ export function scoreBattleRounds(
   const winner: Side = votesA >= 2 ? 'A' : 'B';
   const split = votesA === 3 || votesA === 0 ? '3-0' : '2-1';
   const bodybag = split === '3-0';
+  const overtime = rounds[3];
   const winnerName = setup.sides[winner].displayName;
-  const callout = bodybag
+  const callout = overtime ? `${split} in Overtime! Panalo si ${winnerName}!` : bodybag
     ? `3-0 Bodybag! Panalo si ${winnerName}!`
     : `2-1 Split Decision! Panalo si ${winnerName}!`;
 
@@ -739,34 +792,50 @@ export function scoreBattleRounds(
     rounds[1]?.hypeAfter ?? 0,
     rounds[2]?.hypeAfter ?? 0,
   ];
-  const peakHype = hypeByRound.reduce(
+  const peakHype = [...hypeByRound, ...(overtime ? [overtime.hypeAfter] : [])].reduce(
     (best, h) => (Math.abs(h) > Math.abs(best) ? h : best),
     0,
   );
-  const finalHype = hypeByRound[2];
+  const finalHype = overtime?.hypeAfter ?? hypeByRound[2];
   const favorite: Side = finalHype >= 0 ? 'A' : 'B';
+  const aBallots = judges.flatMap((judge) => judge.roundWinners).filter((side) => side === 'A').length;
+  const regulationMargin = rounds.slice(0, BATTLE_ROUNDS).reduce(
+    (margin, { performances: { A, B } }) => margin + A.score - B.score, 0,
+  );
+  const needsOvertime = rounds.length === BATTLE_ROUNDS && split === '2-1' &&
+    (aBallots === 4 || aBallots === 5) && Math.abs(regulationMargin) < 12;
 
   return {
     judges,
+    needsOvertime,
     crowd: {
       hypeByRound,
       favorite,
       peakHype,
+      ...(overtime ? { overtimeHype: overtime.hypeAfter } : {}),
     },
     verdict: {
       winner,
       split,
       bodybag,
       callout,
+      ...(overtime ? { overtime: true as const } : {}),
     },
   };
+}
+
+export function roundRng(setup: BattleSetup, round: RoundNumber, lane: Side | 'performance'): Rng {
+  return createRng(hashSeed(`${setup.seed}:r${round}:${lane}`));
+}
+
+export function judgeBattle(setup: BattleSetup, rounds: BattleRound[]) {
+  return scoreBattleRounds(setup, rounds, createRng(hashSeed(`${setup.seed}:judging`)));
 }
 
 export function simulateBattlePure(
   state: GameState | undefined,
   setup: BattleSetup,
 ): BattleResult {
-  const rng = createRng(setup.seed);
   const staminaMap: Record<ID, number> = {};
   for (const id of [...setup.sides.A.mcIds, ...setup.sides.B.mcIds]) {
     staminaMap[id] = 100;
@@ -802,12 +871,12 @@ export function simulateBattlePure(
   const usedBarIds = new Set<ID>();
   let nextSeq = 0;
 
-  for (const r of [1, 2, 3] as RoundNumber[]) {
-    const beatId = setup.beatIds[r - 1] ?? BEATS[0]!.id;
-    const beat = BEATS.find((b) => b.id === beatId) ?? BEATS[0]!;
-    const tacticA = chooseAiTactic(mcsA, beat, r, rng, state);
-    const tacticB = chooseAiTactic(mcsB, beat, r, rng, state);
-
+  const playRound = (r: RoundNumber) => {
+    const beat = getBattleRoundBeat(setup, r);
+    const teamBattle = setup.format === '2v2';
+    const tacticA = chooseAiTactic(mcsA, beat, r, roundRng(setup, r, 'A'), state, teamBattle);
+    const tacticB = chooseAiTactic(mcsB, beat, r, roundRng(setup, r, 'B'), state, teamBattle);
+    const opponent = setup.sides.B.isPlayer ? 'A' : 'B';
     const gen = generateBattleRound({
       state,
       setup,
@@ -818,15 +887,18 @@ export function simulateBattlePure(
       currentCrowdHype: crowdHype,
       startSeq: nextSeq,
       usedBarIds,
-      rng,
+      rng: roundRng(setup, r, 'performance'),
+      previousOpponentTactic: rounds.at(-1)?.performances[opponent].tactic,
     });
 
     rounds.push(gen.round);
     nextSeq = gen.nextSeq;
     crowdHype = gen.round.hypeAfter;
-  }
+  };
 
-  const scored = scoreBattleRounds(setup, rounds, rng);
+  for (const round of [1, 2, 3] as const) playRound(round);
+  if (judgeBattle(setup, rounds).needsOvertime) playRound(4);
+  const scored = judgeBattle(setup, rounds);
   const venue = VENUES_BY_ID[setup.venueId];
   const tier = venue?.tier ?? 1;
 
@@ -861,5 +933,6 @@ export function simulateBattlePure(
       labelFame: tier * 4,
     },
     videoId: `vid-${setup.id}`,
+    replay: getBattleReplay(rounds),
   };
 }

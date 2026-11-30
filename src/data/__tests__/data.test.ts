@@ -49,6 +49,18 @@ describe('LIPTAP starter data contracts', () => {
     }
   });
 
+  it('covers every tactic, bar tier, and battle language with original templates', () => {
+    expect(BAR_LINES.length).toBeGreaterThan(150);
+    expect(new Set(BAR_LINES.map((bar) => bar.text)).size).toBe(BAR_LINES.length);
+    for (const tactic of BATTLE_TACTICS) {
+      for (const power of [1, 2, 3]) {
+        for (const language of ['tagalog', 'bisaya', 'english', 'taglish']) {
+          expect(BAR_LINES.some((bar) => bar.tactic === tactic && bar.power === power && bar.language === language)).toBe(true);
+        }
+      }
+    }
+  });
+
   it('references only valid stations, drills, traits, and venues', () => {
     const drillIds = new Set(DRILLS.map((d) => d.id));
     for (const d of DRILLS) {
@@ -80,7 +92,7 @@ describe('LIPTAP starter data contracts', () => {
     }
     expect(STAFF_CANDIDATES.length).toBeGreaterThanOrEqual(4);
     expect(STUDIO_TIERS.length).toBe(5);
-    expect(SAVE_VERSION).toBe(2);
+    expect(SAVE_VERSION).toBe(3);
   });
 
   it('produces deterministic RNG sequences for identical seeds', () => {
