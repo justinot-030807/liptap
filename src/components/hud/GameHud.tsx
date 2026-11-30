@@ -1,3 +1,4 @@
+import { DossierNavigation } from './DossierNavigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Building2,
@@ -20,8 +21,8 @@ import {
 } from 'lucide-react';
 import { useGame, getEligibleTournaments, getMcById } from '@/engine';
 import { audioEngine, playFeedSfx } from '@/audio';
-import { COMBOS_BY_ID, STUDIO_TIERS } from '@/data';
-import { TICKS_PER_WEEK, type GameSpeed } from '@/types/game';
+import { COMBOS_BY_ID, GEAR_BY_ID, STATION_DEFS, STUDIO_TIERS, TOURNAMENTS_BY_ID, VENUES_BY_ID } from '@/data';
+import { TICKS_PER_WEEK, type GameSpeed, type StationType } from '@/types/game';
 import type { GameFeedEvent } from '@/types/actions';
 import { formatPeso, formatViews } from '@/lib/utils';
 import { Button, Badge, ToastStack, type ToastItem } from '@/components/ui';
@@ -52,7 +53,7 @@ const SPEED_OPTIONS: { speed: GameSpeed; label: string }[] = [
 const TICK_INTERVAL_MS: Record<1 | 2 | 3, number> = {
   1: 900,
   2: 450,
-  3: 200,
+  3: 300,
 };
 
 export function GameHud({
@@ -67,6 +68,8 @@ export function GameHud({
   const drainFeed = useGame((s) => s.drainFeed);
 
   const pwa = usePwaInstall();
+  const [floorMc, setFloorMc] = useState<string | null>(null);
+  useEffect(() => { if (activeTab !== 'roster') setFloorMc(null); }, [activeTab]);
   const [saveOpen, setSaveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
@@ -88,40 +91,23 @@ export function GameHud({
     [dismissToast],
   );
 
-  // Unlock Web Audio on first user interaction and keep settings synced.
-  useEffect(() => {
-    const unlockOnce = () => {
-      void audioEngine.unlock();
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (state?.settings) {
-      audioEngine.applySettings(state.settings);
-    }
-  }, [state?.settings]);
-
-  // Simulation clock loop (auto-pauses during live battle stage or when speed === 0).
+  // The career clock waits during battles and while the player is in a dialog.
+  const hasCareer = Boolean(state);
   const paused = state?.clock.paused ?? true;
   const speed = state?.clock.speed ?? 0;
   const hasLiveBattle = Boolean(state?.battles.live);
+  const dialogOpen = saveOpen || settingsOpen || notifsOpen || pwa.guideOpen;
 
   useEffect(() => {
-    if (disableClockLoop || !state || paused || speed === 0 || hasLiveBattle) return;
+    if (disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
     const ms = TICK_INTERVAL_MS[speed];
     const timer = window.setInterval(() => {
-      useGame.getState().actions.tick(1);
+      if (!document.hidden && !document.querySelector('dialog[open]')) {
+        useGame.getState().actions.tick(1);
+      }
     }, ms);
     return () => window.clearInterval(timer);
-  }, [disableClockLoop, Boolean(state), paused, speed, hasLiveBattle]);
+  }, [disableClockLoop, hasCareer, paused, speed, hasLiveBattle, dialogOpen]);
 
   // Drain engine feed events into floating Kairosoft alerts & audio SFX.
   useEffect(() => {
@@ -152,22 +138,17 @@ export function GameHud({
           break;
         }
         case 'training_done': {
-          if (ev.result.great || ev.result.newTactic) {
-            const mc = getMcById(state, ev.result.mcId);
-            const gainsText = Object.entries(ev.result.gains)
-              .filter(([, val]) => (val ?? 0) > 0)
-              .map(([k, val]) => `+${val} ${STAT_META[k as keyof typeof STAT_META]?.short ?? k}`)
-              .join(' ');
-            const subtitle = ev.result.newTactic
-              ? `${mc?.stageName ?? 'MC'} unlocked ${TACTIC_SHORT_LABELS[ev.result.newTactic]}!`
-              : `${mc?.stageName ?? 'MC'} nailed a drill${gainsText ? ` (${gainsText})` : ''}.`;
-            pushToast({
-              title: ev.result.great ? 'GREAT! Training Crit' : 'New Tactic Learned!',
-              subtitle,
-              tone: 'teal',
-              emote: 'star',
-            });
-          }
+          const mc = getMcById(state, ev.result.mcId);
+          const gains = Object.entries(ev.result.gains)
+            .filter(([, value]) => (value ?? 0) > 0)
+            .map(([key, value]) => `+${value} ${STAT_META[key as keyof typeof STAT_META]?.short ?? key}`);
+          if (ev.result.newTactic) gains.push(`Learned ${TACTIC_SHORT_LABELS[ev.result.newTactic]}`);
+          pushToast({
+            title: ev.result.great ? 'Great rehearsal!' : 'Drill complete',
+            subtitle: [mc?.stageName ?? 'MC', ...gains].join(' · '),
+            tone: 'teal',
+            emote: ev.result.great ? 'star' : 'bars',
+          });
           break;
         }
         case 'video_viral': {
@@ -190,9 +171,26 @@ export function GameHud({
           break;
         }
         case 'unlock': {
+          const whatLabel: Record<typeof ev.what, string> = {
+            venue: 'Venue',
+            tournament: 'Tournament',
+            station: 'Station',
+            gear: 'Gear',
+            tier: 'Studio Tier',
+          };
+          const resolvedName =
+            ev.what === 'venue'
+              ? VENUES_BY_ID[ev.id]?.name
+              : ev.what === 'tournament'
+                ? TOURNAMENTS_BY_ID[ev.id]?.name
+                : ev.what === 'gear'
+                  ? GEAR_BY_ID[ev.id]?.name
+                  : ev.what === 'station'
+                    ? STATION_DEFS[ev.id as StationType]?.name
+                    : STUDIO_TIERS.find((t) => String(t.tier) === ev.id || t.name === ev.id)?.name;
           pushToast({
-            title: `Unlocked New ${ev.what.toUpperCase()}`,
-            subtitle: ev.id.replace(/[-_]/g, ' '),
+            title: `New ${whatLabel[ev.what]} Unlocked!`,
+            subtitle: resolvedName ?? ev.id.replace(/[-_]/g, ' '),
             tone: 'teal',
             emote: 'idea',
           });
@@ -282,25 +280,24 @@ export function GameHud({
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col">
-      {/* Top Kairosoft Status Header */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+    <div className="game-shell flex min-h-dvh flex-col text-foreground">
+      <header className="game-hud hud-rail bg-card pt-[env(safe-area-inset-top)] md:sticky md:top-0 md:z-30">
+        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2.5 py-2 md:flex md:flex-wrap md:justify-between md:px-4">
           {/* Label & Tier */}
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-gold/50 bg-secondary text-gold">
-              <Mic className="h-4 w-4" />
+          <div className="order-1 flex min-w-0 items-center gap-2.5">
+            <div className="hidden size-10 shrink-0 items-center justify-center rounded-md border border-teal bg-teal text-cream sm:flex">
+              <Mic className="size-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="truncate font-[family-name:var(--font-pixel)] text-xs sm:text-sm text-gold">
+                <span className="truncate font-game text-lg font-bold leading-none text-foreground md:text-xl" title={state.studio.labelName}>
                   {state.studio.labelName}
                 </span>
                 <Badge variant="muted" className="hidden sm:inline-flex">
                   T{state.studio.tier} · {tierDef.name}
                 </Badge>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-muted-foreground tabular-nums">
+              <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3 w-3 text-teal" />
                   {formatGameDate(state.clock.date)}
@@ -316,26 +313,26 @@ export function GameHud({
           </div>
 
           {/* Core Metrics: Cash & Fame */}
-          <div className="flex items-center gap-3 sm:gap-4 tabular-nums">
-            <div className="flex items-center gap-1.5 rounded border border-border bg-secondary/60 px-2.5 py-1">
-              <Coins className="h-3.5 w-3.5 text-gold" />
-              <span className="font-[family-name:var(--font-game)] text-sm font-bold text-gold">
+          <div className="order-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums md:order-2 md:gap-3">
+            <div className="flex items-center gap-0.5 rounded bg-secondary/60 px-1 py-0.5 md:gap-1.5 md:px-2.5">
+              <Coins className="size-4 shrink-0 text-gold" />
+              <span className="font-game text-base font-bold leading-tight text-gold md:text-lg">
                 {formatPeso(state.finances.cash)}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 rounded border border-border bg-secondary/60 px-2.5 py-1">
-              <Flame className="h-3.5 w-3.5 text-teal" />
-              <span className="font-[family-name:var(--font-game)] text-sm font-bold text-teal">
+            <div className="flex items-center gap-0.5 rounded bg-sidebar px-1 py-0.5 md:gap-1.5 md:px-2.5">
+              <Flame className="size-4 shrink-0 text-teal" />
+              <span className="font-game text-base font-bold leading-tight text-teal md:text-lg">
                 {state.studio.labelFame}
               </span>
-              <span className="hidden sm:inline text-xs text-muted-foreground">Fame</span>
+              <span className="sr-only text-xs text-muted-foreground sm:not-sr-only">Fame</span>
             </div>
           </div>
 
           {/* Speed & Utility Controls */}
-          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <div className="contents md:order-3 md:flex md:items-center md:justify-end md:gap-2">
             <div
-              className="flex items-center rounded border border-border bg-background/70 p-0.5"
+              className="order-4 flex items-center rounded-md border border-border bg-muted"
               role="group"
               aria-label="Simulation speed"
             >
@@ -345,23 +342,24 @@ export function GameHud({
                   <button
                     key={s}
                     type="button"
+                    disabled={hasLiveBattle}
                     onClick={() => handleSpeedClick(s)}
                     aria-pressed={active}
                     title={s === 0 ? 'Pause simulation' : `Set speed ${label}`}
-                    className={`inline-flex h-7 items-center gap-1 rounded-sm px-2 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded px-1 font-game text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 md:px-2 ${
                       active
                         ? s === 0
                           ? 'bg-crimson text-destructive-foreground'
-                          : 'bg-gold text-ink'
+                          : 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {s === 0 ? (
-                      <Pause className="h-3 w-3" />
+                      <Pause className="hidden size-3.5 md:block" />
                     ) : s === 1 ? (
-                      <Play className="h-3 w-3" />
+                      <Play className="hidden size-3.5 md:block" />
                     ) : (
-                      <FastForward className="h-3 w-3" />
+                      <FastForward className="hidden size-3.5 md:block" />
                     )}
                     <span>{label}</span>
                   </button>
@@ -369,10 +367,11 @@ export function GameHud({
               })}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="order-2 flex items-center justify-end gap-1">
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="hidden md:inline-flex"
                 aria-label={state.settings.muted ? 'Unmute audio' : 'Mute audio'}
                 title={state.settings.muted ? 'Unmute audio' : 'Mute audio'}
                 onClick={() => {
@@ -467,10 +466,11 @@ export function GameHud({
                     audioEngine.playSfx('click');
                     onTabChange(id);
                   }}
+                  disabled={hasLiveBattle && !active}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex items-center gap-2 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-2 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
                     active
-                      ? 'bg-gold text-ink shadow-sm'
+                      ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
                   }`}
                 >
@@ -480,7 +480,7 @@ export function GameHud({
                     <span
                       className={`rounded px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                         active
-                          ? 'bg-ink/20 text-ink'
+                          ? 'bg-cream text-ink'
                           : badge === 'LIVE'
                             ? 'bg-crimson text-destructive-foreground'
                             : 'bg-secondary text-gold'
@@ -494,7 +494,7 @@ export function GameHud({
             })}
             {!pwa.isInstalled && (
               <div className="ml-auto md:hidden">
-                <Button variant="ghost" size="xs" onClick={() => void pwa.triggerInstall()}>
+                <Button variant="ghost" size="xs" aria-label="Install LIPTAP" onClick={() => void pwa.triggerInstall()}>
                   <Smartphone />
                 </Button>
               </div>
@@ -504,14 +504,17 @@ export function GameHud({
       </header>
 
       {/* Main Content Workspace */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-4 md:pb-8">
-        {children}
+      <main className="game-content mx-auto w-full max-w-7xl flex-1 px-2.5 pt-3 sm:px-4 md:pb-8 md:pt-5">
+        <DossierNavigation.Provider value={{mcId: floorMc, open: id => {
+          setFloorMc(id);
+          onTabChange('roster');
+        }}}>{children}</DossierNavigation.Provider>
       </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm md:hidden pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-teal bg-sidebar md:hidden pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5">
           {navItems.map(({ id, shortLabel, icon: Icon, badge }) => {
@@ -520,17 +523,18 @@ export function GameHud({
               <button
                 key={id}
                 type="button"
+                disabled={hasLiveBattle && !active}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   onTabChange(id);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-[family-name:var(--font-game)] transition-colors cursor-pointer ${
-                  active ? 'text-gold' : 'text-muted-foreground hover:text-foreground'
+                className={`relative flex min-h-15 flex-col items-center justify-center gap-1 px-0.5 py-1.5 font-game text-sm leading-none transition-colors cursor-pointer disabled:opacity-50 ${
+                  active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'
                 }`}
               >
                 <div className="relative">
-                  <Icon className="h-4 w-4" />
+                  <Icon className="size-[22px]" />
                   {badge && (
                     <span className="absolute -right-2.5 -top-1 rounded bg-crimson px-1 text-[9px] leading-tight text-destructive-foreground tabular-nums">
                       {badge}

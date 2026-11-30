@@ -1,3 +1,4 @@
+import { trophyArt, useRoomImage } from './roomArt';
 import { useEffect, useRef } from 'react';
 import { OUTLINE_COLOR } from '@/assets/palettes';
 import type { TrophyDef } from '@/types/game';
@@ -150,6 +151,7 @@ export function TrophySprite({
   locked = false,
   className,
 }: TrophySpriteProps) {
+  const art = useRoomImage(trophyArt(sprite));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const safeScale = Math.max(1, Math.round(scale));
   const size = TROPHY_SIZE * safeScale;
@@ -162,8 +164,14 @@ export function TrophySprite({
 
     const grid = buildTrophyGrid(sprite, locked);
     paintGridToContext(ctx, grid, safeScale, `tr|${sprite}|${locked ? 1 : 0}`, false);
-  }, [sprite, locked, safeScale]);
+  }, [sprite, locked, safeScale, art]);
 
+  if (art) return (
+    <span className="trophy-enamel" style={{width: size, height: size}}>
+      <img src={art.src} alt="" className={locked ? 'pixel trophy-locked' : 'pixel'} />
+      {!locked && <span className="trophy-glint" style={{maskImage: 'url("' + art.src + '")'}} />}
+    </span>
+  );
   return (
     <canvas
       ref={canvasRef}

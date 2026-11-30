@@ -12,6 +12,12 @@ All third-party assets and audio libraries integrated into **LIPTAP: Battle Rap 
 - **License:** **CC0 1.0 Universal** (Public Domain Dedication)
 - **Attribution:** Created by Kenney (`www.kenney.nl`).
 
+### Kenney — UI Pack - Pixel Adventure
+- **Source:** [`shorepine/kenney`](https://github.com/shorepine/kenney) (`ui/UI Pack - Pixel Adventure/Tiles/`)
+- **Location:** `public/assets/ui/` (`panel-cream.png`, `panel-cream-ornate.png`, `panel-wood.png`, `panel-enamel.png`, `frame-enamel.png`, `button-normal.png`, `button-pressed.png`, `button-crimson.png`, `banner.png`, `slot.png`, `badge-hex.png`, `bar-bg.png`, `bar-fill.png`, `bar-fill-crimson.png`; `banner.png` composited from `Large tiles/Thick outline/tile_0056..0058.png`, pill/bar fills trimmed of outer transparent padding for crisp CSS `border-image` 9-slicing)
+- **License:** **CC0 1.0 Universal** (Public Domain Dedication)
+- **Attribution:** Created by Kenney (`www.kenney.nl`).
+
 ### Pixelarticons
 - **Source:** [`halfmage/pixelarticons`](https://github.com/halfmage/pixelarticons) (`pixelarticons@2.4.2`)
 - **License:** **MIT License**

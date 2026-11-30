@@ -138,7 +138,7 @@ export function VideosPanel({ state }: { state: GameState }) {
                   </div>
 
                   {video.highlightLine && (
-                    <blockquote className="rounded border border-border/80 bg-background/70 px-2.5 py-1.5 text-xs italic text-cream/90">
+                    <blockquote className="rounded border border-border/80 bg-background/70 px-2.5 py-1.5 text-sm italic text-foreground">
                       “{video.highlightLine}”
                     </blockquote>
                   )}

@@ -19,7 +19,7 @@ const FRAME_MS: Record<NonNullable<McSpriteProps['anim']>, number> = {
 };
 
 /**
- * 7-layer deterministic Canvas 2D pixel-art chibi MC renderer (24x32 logical px).
+ * 7-layer deterministic Canvas 2D pixel-art chibi MC renderer (32x40 logical px).
  * Renders every field of `MC['appearance']` with crisp integer scaling.
  */
 export function McSprite({
@@ -28,8 +28,9 @@ export function McSprite({
   scale = 3,
   facing = 'right',
   station,
+  shadow = false,
   className,
-}: McSpriteProps) {
+}: McSpriteProps & { shadow?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const safeScale = Math.max(1, Math.round(scale));
   const width = MC_GRID_W * safeScale;
@@ -61,7 +62,16 @@ export function McSprite({
     const grid = buildMcSpriteGrid(appearance, anim, frame, station);
     const cacheKey = getMcFrameKey(appearance, anim, frame, station);
     paintGridToContext(ctx, grid, safeScale, cacheKey, facing === 'left');
-  }, [appearance, anim, frame, safeScale, facing, station]);
+    if (shadow) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.scale(safeScale, safeScale);
+      ctx.fillStyle = '#422d2366';
+      ctx.fillRect(7, 37, 18, 1);
+      ctx.fillRect(9, 36, 14, 3);
+      ctx.restore();
+    }
+  }, [appearance, anim, frame, safeScale, facing, station, shadow]);
 
   return (
     <canvas

@@ -15,6 +15,7 @@ import { TournamentView } from '@/components/tournament';
 export function App() {
   const state = useGame((s) => s.state);
   const [activeTab, setActiveTab] = useState<HudTabId>('studio');
+  const [dossierId, setDossierId] = useState<string | null>(null);
 
   const hasLiveBattle = Boolean(state?.battles.live);
   const settings = state?.settings;
@@ -59,14 +60,24 @@ export function App() {
     return <TitleScreen onGameStarted={() => setActiveTab('studio')} />;
   }
 
+  const openTab = (tab: HudTabId) => {
+    if (hasLiveBattle || tab === activeTab) return;
+    setDossierId(null);
+    setActiveTab(tab);
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  };
+
   return (
-    <GameHud activeTab={activeTab} onTabChange={setActiveTab}>
-      {activeTab === 'studio' && <StudioView />}
-      {activeTab === 'roster' && <RosterView />}
+    <GameHud activeTab={hasLiveBattle ? 'battle' : activeTab} onTabChange={openTab}>
+      {activeTab === 'studio' && <StudioView onOpenBattles={() => openTab('battle')} onOpenTournaments={() => openTab('tournament')} />}
+      {activeTab === 'roster' && <RosterView initialMcId={dossierId} />}
       {activeTab === 'battle' && (
         <BattleHub
-          onOpenTournaments={() => setActiveTab('tournament')}
-          onSelectMc={() => setActiveTab('roster')}
+          onOpenTournaments={() => openTab('tournament')}
+          onSelectMc={(id) => {
+            openTab('roster');
+            setDossierId(id);
+          }}
         />
       )}
       {activeTab === 'tournament' && (

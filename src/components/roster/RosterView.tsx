@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { DossierNavigation } from '@/components/hud/DossierNavigation';
 import { useMemo, useState } from 'react';
 import {
   Users,
@@ -20,10 +22,11 @@ import { VideosPanel } from './VideosPanel';
 
 type RosterSubTab = 'roster' | 'gear' | 'scouting' | 'videos';
 
-export function RosterView() {
+export function RosterView({ initialMcId = null }: { initialMcId?: string | null }) {
   const state = useGame((s) => s.state);
   const [subTab, setSubTab] = useState<RosterSubTab>('roster');
-  const [selectedMcId, setSelectedMcId] = useState<string | null>(null);
+  const floorMc = useContext(DossierNavigation).mcId;
+  const [selectedMcId, setSelectedMcId] = useState(initialMcId ?? floorMc);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const signedMcs = useMemo(() => {
@@ -46,8 +49,6 @@ export function RosterView() {
   if (!state) return null;
 
   const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
-  const freeAgentCount = Object.values(state.mcs).filter((m) => m.status === 'free_agent').length;
-  const videoCount = Object.keys(state.videos).length;
 
   const showFeedback = (ok: boolean, message: string) => {
     setFeedback({ ok, message });
@@ -57,31 +58,33 @@ export function RosterView() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-[family-name:var(--font-pixel)] text-lg sm:text-xl text-gold tracking-wide">
-            Roster, Gear &amp; Channel
+          <h1 className="game-page-title">
+            Your crew
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            Manage signed MCs, equip FlipTop gear, scout free agents, and track YouTube battle revenue.
+            {signedMcs.length} of {tierDef.maxRoster} roster slots filled
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Roster sections">
           {(
             [
               {
                 id: 'roster',
-                label: `My Roster (${signedMcs.length}/${tierDef.maxRoster})`,
+                label: 'Roster',
                 icon: Users,
               },
-              { id: 'gear', label: 'Gear Shop', icon: ShoppingBag },
-              { id: 'scouting', label: `Scouting (${freeAgentCount})`, icon: UserPlus },
-              { id: 'videos', label: `Videos (${videoCount})`, icon: PlaySquare },
+              { id: 'gear', label: 'Gear', icon: ShoppingBag },
+              { id: 'scouting', label: 'Scout', icon: UserPlus },
+              { id: 'videos', label: 'Videos', icon: PlaySquare },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
               variant={subTab === id ? 'primary' : 'outline'}
-              size="xs"
+              size="sm"
+              aria-pressed={subTab === id}
+              className="min-w-0 flex-col gap-1 px-0.5 py-2 sm:flex-row sm:px-3"
               onClick={() => {
                 audioEngine.playSfx('click');
                 setSubTab(id);
@@ -150,7 +153,8 @@ export function RosterView() {
                       audioEngine.playSfx('click');
                       setSelectedMcId(mc.id);
                     }}
-                    className={`flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors cursor-pointer ${
+                    aria-pressed={selected}
+                    className={`flex w-full items-center gap-3 rounded-md border-2 p-3 text-left transition-colors cursor-pointer ${
                       selected
                         ? 'border-gold bg-secondary shadow-sm'
                         : 'border-border bg-card hover:border-gold/50 hover:bg-secondary/50'

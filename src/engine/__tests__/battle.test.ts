@@ -114,6 +114,21 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     );
   });
 
+  it('lets a label in debt book and enter the free Barangay Court', () => {
+    const { state, actions } = useGame.getState();
+    useGame.setState({ state: { ...state!, finances: { ...state!.finances, cash: -500 } } });
+    const booked = actions.scheduleShowcase(
+      ['mc-lodi-kalabaw'],
+      ['mc-rival-balut'],
+      'venue-barangay-court',
+      '1v1',
+    );
+    expect(booked.ok).toBe(true);
+    if (!booked.ok) return;
+    expect(actions.startBattle(booked.value).ok).toBe(true);
+    expect(useGame.getState().state?.finances.cash).toBe(-500);
+  });
+
   it('supports full 2v2 (Dos Por Dos) battles', () => {
     const actions = useGame.getState().actions;
     expect(actions.signMc('mc-tito-barbs').ok).toBe(true);

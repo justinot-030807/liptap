@@ -7,6 +7,7 @@ import {
   type SaveSlotId,
   type SaveSlotSummary,
 } from '@/types/game';
+import { STATION_DEFS, STUDIO_TIERS } from '@/data';
 import { cloneState, err, ok, okVoid } from './utils';
 
 const INDEX_KEY = 'liptap:saves:index:v1';
@@ -25,50 +26,35 @@ function readStorage(key: string): string | null {
   return memoryStorage.get(key) ?? null;
 }
 
-function writeStorage(key: string, value: string): void {
+function writeStorage(key: string, value: string): boolean {
   try {
     if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
       globalThis.localStorage.setItem(key, value);
-      return;
+      return true;
     }
   } catch {
-    // Fallback to memory storage
+    // Browser saves must survive a reload.
+    if (typeof window !== 'undefined') return false;
   }
   memoryStorage.set(key, value);
+  return true;
 }
 
-function removeStorage(key: string): void {
+function removeStorage(key: string): boolean {
   try {
     if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
       globalThis.localStorage.removeItem(key);
-      return;
+      return true;
     }
   } catch {
-    // Fallback to memory storage
+    if (typeof window !== 'undefined') return false;
   }
   memoryStorage.delete(key);
+  return true;
 }
 
 /** Migration table keyed by source save version. */
 export const SAVE_MIGRATIONS: SaveMigrations = {};
-
-function readIndex(): Partial<Record<SaveSlotId, SaveSlotSummary>> {
-  const raw = readStorage(INDEX_KEY);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Partial<Record<SaveSlotId, SaveSlotSummary>>;
-    }
-  } catch {
-    // Corrupted index; rebuild lazily
-  }
-  return {};
-}
-
-function writeIndex(index: Partial<Record<SaveSlotId, SaveSlotSummary>>): void {
-  writeStorage(INDEX_KEY, JSON.stringify(index));
-}
 
 export function buildSaveSummary(state: GameState, slotId: SaveSlotId): SaveSlotSummary {
   return {
@@ -97,7 +83,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   let version = typeof raw.version === 'number' ? raw.version : 0;
   let current: unknown = raw;
 
-  if (version < 1 || version > SAVE_VERSION) {
+  if (!Number.isInteger(version) || version < 1 || version > SAVE_VERSION) {
     return err('invalid_input', `Hindi suportado ang save version (${String(raw.version)}).`);
   }
 
@@ -136,7 +122,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     }
   }
 
-  if (!Array.isArray(current.rosterOrder)) {
+  if (!Array.isArray(current.rosterOrder) || !Array.isArray(current.staffCandidates)) {
     return err('invalid_input', 'Kulang ang rosterOrder sa save file.');
   }
   if (!Array.isArray(current.calendar) || !Array.isArray(current.notifications)) {
@@ -144,7 +130,15 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   }
 
   const clock = current.clock as Record<string, unknown>;
-  if (!isObject(clock.date) || typeof clock.totalTicks !== 'number') {
+  const date = clock.date;
+  if (
+    !isObject(date) ||
+    ![date.year, date.month, date.week].every(Number.isInteger) ||
+    !Number.isInteger(clock.totalTicks) ||
+    !Number.isInteger(clock.tick) ||
+    ![0, 1, 2, 3].includes(clock.speed as number) ||
+    typeof clock.paused !== 'boolean'
+  ) {
     return err('invalid_input', 'Hindi wasto ang game clock sa save file.');
   }
 
@@ -156,11 +150,47 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   const studio = current.studio as Record<string, unknown>;
   if (
     typeof studio.labelName !== 'string' ||
-    typeof studio.tier !== 'number' ||
+    !STUDIO_TIERS.some((tier) => tier.tier === studio.tier) ||
     !Array.isArray(studio.stations) ||
+    !studio.stations.every((station: unknown) =>
+      isObject(station) &&
+      typeof station.type === 'string' &&
+      Object.hasOwn(STATION_DEFS, station.type) &&
+      isObject(station.position) &&
+      Number.isInteger(station.position.x) &&
+      Number.isInteger(station.position.y)
+    ) ||
     !Array.isArray(studio.staff)
   ) {
     return err('invalid_input', 'Hindi wasto ang studio data sa save file.');
+  }
+
+  const training = current.training as Record<string, unknown>;
+  const battles = current.battles as Record<string, unknown>;
+  const tournaments = current.tournaments as Record<string, unknown>;
+  if (
+    !Array.isArray(training.active) ||
+    !Array.isArray(training.discoveredCombos) ||
+    !Array.isArray(training.recentResults) ||
+    !isObject(training.lastDrillByMc) ||
+    !Array.isArray(battles.history) ||
+    !isObject(battles.results) ||
+    !isObject(tournaments.instances) ||
+    !isObject(tournaments.registrations) ||
+    !Array.isArray(tournaments.trophies)
+  ) {
+    return err('invalid_input', 'This save is missing training, battle, or tournament data.');
+  }
+  if (battles.live !== null) {
+    const live = battles.live;
+    if (!isObject(live) || !isObject(live.setup) || !isObject(live.setup.sides) ||
+      !isObject(live.setup.sides.A) || !isObject(live.setup.sides.B) ||
+      !Array.isArray(live.setup.sides.A.mcIds) || !Array.isArray(live.setup.sides.B.mcIds) ||
+      !Array.isArray(live.setup.beatIds) || !Array.isArray(live.rounds) ||
+      !Array.isArray(live.log) || !isObject(live.stamina)
+    ) {
+      return err('invalid_input', 'This save contains an incomplete live battle.');
+    }
   }
 
   return ok(cloneState(current as unknown as GameState));
@@ -186,10 +216,9 @@ export function saveToSlot(state: GameState | null, slot: SaveSlotId): ActionRes
     state: snapshot,
   };
 
-  writeStorage(slotKey(slot), JSON.stringify(payload));
-  const index = readIndex();
-  index[slot] = summary;
-  writeIndex(index);
+  if (!writeStorage(slotKey(slot), JSON.stringify(payload))) {
+    return err('invalid_state', 'Could not save in this browser. Export your career as JSON to keep a copy.');
+  }
 
   return ok(summary);
 }
@@ -216,38 +245,24 @@ export function loadFromSlot(slot: SaveSlotId): ActionResult<GameState> {
 
 export function deleteSaveSlot(slot: SaveSlotId): ActionResult {
   const raw = readStorage(slotKey(slot));
-  const index = readIndex();
-  if (!raw && !index[slot]) {
+  if (!raw) {
     return err('not_found', `Walang save data sa "${slot}".`);
   }
-  removeStorage(slotKey(slot));
-  delete index[slot];
-  writeIndex(index);
+  if (!removeStorage(slotKey(slot))) {
+    return err('invalid_state', 'Could not delete this save in your browser.');
+  }
   return okVoid();
 }
 
 export function listSaveSlots(): SaveSlotSummary[] {
-  const index = readIndex();
   const slots: SaveSlotId[] = ['auto', 'slot-1', 'slot-2', 'slot-3'];
   const out: SaveSlotSummary[] = [];
 
   for (const slot of slots) {
-    if (index[slot]) {
-      out.push(index[slot]!);
-      continue;
-    }
-    // Fallback if slot exists without index entry
-    const raw = readStorage(slotKey(slot));
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as Partial<SaveFile>;
-        if (parsed.summary) {
-          out.push(parsed.summary);
-        }
-      } catch {
-        // Ignore broken entry
-      }
-    }
+    const loaded = loadFromSlot(slot);
+    if (!loaded.ok) continue;
+    const state = loaded.value;
+    out.push({ ...buildSaveSummary(state, slot), savedAt: state.meta.updatedAt });
   }
 
   return out;
@@ -290,7 +305,7 @@ export function importSaveFile(file: unknown): ActionResult<GameState> {
     return err('invalid_input', 'Hindi ito valid na LIPTAP save file ("liptap-save").');
   }
 
-  if (typeof payload.version !== 'number' || payload.version > SAVE_VERSION || payload.version < 1) {
+  if (typeof payload.version !== 'number' || !Number.isInteger(payload.version) || payload.version > SAVE_VERSION || payload.version < 1) {
     return err('invalid_input', `Hindi suportado ang save file version (${String(payload.version)}).`);
   }
 

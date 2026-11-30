@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -15,7 +15,7 @@ import {
 import { JUDGES, TACTICS, VENUES_BY_ID } from '@/data';
 import { getMcById, getVenueById } from '@/engine';
 import { cn, formatPeso, formatViews } from '@/lib/utils';
-import { McSprite } from '@/sprites';
+import { McPortrait } from '@/sprites';
 import type { BattleResult, GameState, Side, ViralVideo } from '@/types/game';
 
 export interface ScorecardDetailsProps {
@@ -53,6 +53,14 @@ export function ScorecardDetails({
   video,
   className,
 }: ScorecardDetailsProps) {
+  const instant = state.settings.reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [revealed, setRevealed] = useState(instant ? 4 : 0);
+  useEffect(() => { setRevealed(instant ? 4 : 0); }, [result.id, instant]);
+  useEffect(() => {
+    if (revealed >= 4) return;
+    const timer = window.setTimeout(() => setRevealed(n => n + 1), revealed ? 1150 : 350);
+    return () => window.clearTimeout(timer);
+  }, [revealed]);
   const venue =
     getVenueById(result.setup.venueId) ?? VENUES_BY_ID[result.setup.venueId];
   const sideA = result.setup.sides.A;
@@ -82,6 +90,19 @@ export function ScorecardDetails({
     .filter((mc): mc is NonNullable<typeof mc> => Boolean(mc));
 
   const involvedIds = [...sideA.mcIds, ...sideB.mcIds];
+
+  if (revealed < 4) return (
+    <section className="game-case p-4" aria-label="Official 3-Judge Scorecard">
+      <h3 className="font-game text-xl">Official 3-Judge Scorecard</h3>
+      <ol aria-live="polite" className="judge-ballots">
+        {result.judges.map((card, i) => <li key={card.judgeId}>
+          <span>Judge {i + 1} · {JUDGES.find(j => j.id === card.judgeId)?.name}</span>
+          <strong>{i < revealed ? result.setup.sides[card.overall].displayName : 'Sealed'}</strong>
+        </li>)}
+      </ol>
+      <button type="button" className="game-key min-h-11 border bg-primary px-3 font-game" onClick={() => setRevealed(4)}>Reveal all votes</button>
+    </section>
+  );
 
   return (
     <div className={cn('space-y-4', className)}>
@@ -132,8 +153,8 @@ export function ScorecardDetails({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center -space-x-2">
+          <div className="verdict-faces">
+            <div className="verdict-team">
               {sideAMcs.map((mc) => (
                 <div
                   key={mc.id}
@@ -142,19 +163,20 @@ export function ScorecardDetails({
                     winnerSide === 'A' ? 'border-teal' : 'border-border/60 opacity-75',
                   )}
                 >
-                  <McSprite
+                  <McPortrait
                     appearance={mc.appearance}
-                    anim={winnerSide === 'A' ? 'hype' : 'idle'}
+                    anim={winnerSide === 'A' ? 'hype' : 'choke'}
                     facing="right"
                     scale={2}
                   />
+                  <span className="block truncate font-game text-xs">{mc.stageName}</span>
                 </div>
               ))}
             </div>
             <span className="font-[family-name:var(--font-pixel)] text-xs text-muted-foreground">
               VS
             </span>
-            <div className="flex items-center -space-x-2">
+            <div className="verdict-team">
               {sideBMcs.map((mc) => (
                 <div
                   key={mc.id}
@@ -163,12 +185,13 @@ export function ScorecardDetails({
                     winnerSide === 'B' ? 'border-crimson' : 'border-border/60 opacity-75',
                   )}
                 >
-                  <McSprite
+                  <McPortrait
                     appearance={mc.appearance}
-                    anim={winnerSide === 'B' ? 'hype' : 'idle'}
+                    anim={winnerSide === 'B' ? 'hype' : 'choke'}
                     facing="left"
                     scale={2}
                   />
+                  <span className="block truncate font-game text-xs">{mc.stageName}</span>
                 </div>
               ))}
             </div>

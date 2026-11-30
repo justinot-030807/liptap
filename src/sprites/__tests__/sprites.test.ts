@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMOTE_FILES,
-  OUTLINE_COLOR,
+
   PALETTE_RAMPS,
   SFX_FILES,
   SKIN_RAMPS,
@@ -30,7 +30,7 @@ describe('Sprite & Asset Integrity', () => {
     expect(typeof EmoteSprite).toBe('function');
   });
 
-  it('renders deterministic 24x32 pixel grids with 1px dark outlines for all MC_POOL templates', () => {
+  it('renders deterministic 32x40 pixel grids with 1px dark outlines for all MC_POOL templates', () => {
     const anims: McAnimState[] = ['idle', 'walk', 'train', 'rap', 'choke', 'hype'];
 
     for (const mc of MC_POOL) {
@@ -50,8 +50,8 @@ describe('Sprite & Asset Integrity', () => {
         expect(gridA).toEqual(gridB);
 
         const flat = gridA.flat();
-        expect(flat.some((px) => px === OUTLINE_COLOR)).toBe(true);
-        expect(flat.some((px) => px !== null && px !== OUTLINE_COLOR)).toBe(true);
+        expect(flat.some((px) => px === '#2b1e16')).toBe(true);
+        expect(flat.some((px) => px !== null && px !== '#2b1e16')).toBe(true);
       }
     }
   });

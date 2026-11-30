@@ -34,8 +34,8 @@ export default defineConfig({
         display: 'standalone',
         display_override: ['standalone', 'fullscreen', 'minimal-ui'],
         orientation: 'any',
-        theme_color: '#14101f',
-        background_color: '#14101f',
+        theme_color: '#fff9e9',
+        background_color: '#f8e7b8',
         categories: ['games', 'entertainment', 'music'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

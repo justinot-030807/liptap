@@ -1,17 +1,39 @@
-import { useState } from 'react';
-import { Building2, Wrench, Users, BookOpen, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import { Building2, Wrench, Users, BookOpen, AlertCircle, CheckCircle2, Disc3, Mic, Play, Trophy } from 'lucide-react';
 import { useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { STATION_DEFS } from '@/data';
 import type { GridPoint, StationType } from '@/types/game';
-import { Button } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import { StudioFloor } from './StudioFloor';
 import { StationPanel } from './StationPanel';
 import { StudioUpgradesPanel, StudioStaffPanel, StudioCombosPanel } from './StudioMetaPanels';
 
 type StudioDockTab = 'station' | 'upgrades' | 'staff' | 'combos';
 
-export function StudioView() {
+const STUDIO_TOOLS = [
+  { id: 'station', label: 'Build', title: 'Build stations', icon: Wrench },
+  { id: 'upgrades', label: 'Expand', title: 'Expand your studio', icon: Building2 },
+  { id: 'staff', label: 'Staff', title: 'Studio staff', icon: Users },
+  { id: 'combos', label: 'Combos', title: 'Combo book', icon: BookOpen },
+] as const;
+
+const STUDIO_DESKTOP = '(min-width: 1024px)';
+
+function subscribeToStudioLayout(update: () => void) {
+  const query = window.matchMedia?.(STUDIO_DESKTOP);
+  query?.addEventListener('change', update);
+  return () => query?.removeEventListener('change', update);
+}
+
+function getStudioLayout() {
+  return window.matchMedia?.(STUDIO_DESKTOP).matches ?? false;
+}
+
+export function StudioView({ onOpenBattles, onOpenTournaments }: {
+  onOpenBattles: () => void;
+  onOpenTournaments: () => void;
+}) {
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
 
@@ -21,11 +43,19 @@ export function StudioView() {
   const [pendingBuildPos, setPendingBuildPos] = useState<GridPoint | null>(null);
   const [movingStationId, setMovingStationId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [dockOpen, setDockOpen] = useState(false);
+  const desktop = useSyncExternalStore(subscribeToStudioLayout, getStudioLayout, () => false);
 
   if (!state) return null;
 
   const selectedStation =
     state.studio.stations.find((s) => s.id === selectedStationId) ?? null;
+  const rehearsal = state.training.active[0];
+  const trainingStation = state.studio.stations.find((station) => station.id === rehearsal?.stationId)
+    ?? state.studio.stations.find((station) => station.type === 'writing_desk')
+    ?? state.studio.stations[0];
+  const hasTrained = Object.keys(state.training.lastDrillByMc).length > 0;
+  const hasBattled = state.lifetime.battlesHosted > 0;
 
   const showFeedback = (ok: boolean, message: string) => {
     setFeedback({ ok, message });
@@ -44,6 +74,13 @@ export function StudioView() {
     setMovingStationId(null);
     setDockTab('station');
     setFeedback(null);
+    setDockOpen(true);
+  };
+
+  const cancelPlacement = () => {
+    setPendingBuildType(null);
+    setPendingBuildPos(null);
+    setMovingStationId(null);
   };
 
   const handleClickEmptyTile = (pos: GridPoint) => {
@@ -70,82 +107,95 @@ export function StudioView() {
     setSelectedStationId(null);
     setPendingBuildPos(pos);
     setDockTab('station');
+    setDockOpen(true);
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-[family-name:var(--font-pixel)] text-lg sm:text-xl text-gold tracking-wide">
-            Studio Floor
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Place training stations, drill MCs for stat bursts &amp; combos, and expand your label HQ.
-          </p>
-        </div>
+  const feedbackMessage = feedback ? (
+    <div
+      role="status"
+      className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${
+        feedback.ok
+          ? 'border-teal/60 bg-teal/10 text-teal'
+          : 'border-crimson/60 bg-crimson/10 text-crimson'
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        {feedback.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+        {feedback.message}
+      </span>
+      <button
+        type="button"
+        onClick={() => setFeedback(null)}
+        className="text-xs underline cursor-pointer"
+      >
+        Dismiss
+      </button>
+    </div>
+  ) : null;
 
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              {
-                id: 'station',
-                label: selectedStation ? 'Station & Drills' : 'Build Station',
-                icon: Wrench,
-              },
-              { id: 'upgrades', label: `HQ Tier ${state.studio.tier}`, icon: Building2 },
-              { id: 'staff', label: `Staff (${state.studio.staff.length})`, icon: Users },
-              {
-                id: 'combos',
-                label: `Combos (${state.training.discoveredCombos.length})`,
-                icon: BookOpen,
-              },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              variant={dockTab === id ? 'primary' : 'outline'}
-              size="xs"
-              onClick={() => {
-                audioEngine.playSfx('click');
-                if (id === 'station' && dockTab === 'station' && selectedStation) {
+  const toolTitle = STUDIO_TOOLS.find(({ id }) => id === dockTab)?.title ?? 'Studio';
+  const dock = (
+    <div className="min-w-0 space-y-3">
+      {dockTab === 'station' && (
+        <>
+          {selectedStation && desktop && (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => {
                   setSelectedStationId(null);
-                  setPendingBuildPos(null);
-                }
-                setDockTab(id);
-              }}
-            >
-              <Icon />
-              {label}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${
-            feedback.ok
-              ? 'border-teal/60 bg-teal/10 text-teal'
-              : 'border-crimson/60 bg-crimson/10 text-crimson'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {feedback.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
-            {feedback.message}
-          </span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
+                  setMovingStationId(null);
+                }}
+              >
+                Back to Build Catalog
+              </Button>
+            </div>
+          )}
+          <StationPanel
+            state={state}
+            selectedStation={selectedStation}
+            pendingBuildType={pendingBuildType}
+            pendingBuildPos={pendingBuildPos}
+            movingStationId={movingStationId}
+            onStartBuild={(type) => {
+              setSelectedStationId(null);
+              setPendingBuildPos(null);
+              setMovingStationId(null);
+              setPendingBuildType(type);
+              setDockOpen(false);
+            }}
+            onCancelPlacement={cancelPlacement}
+            onStartMove={(id) => {
+              setPendingBuildType(null);
+              setPendingBuildPos(null);
+              setMovingStationId(id);
+              setDockOpen(false);
+            }}
+            onDrillStarted={() => setDockOpen(false)}
+            onActionFeedback={showFeedback}
+          />
+        </>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-        <div className="min-w-0 lg:col-span-7">
+      {dockTab === 'upgrades' && (
+        <StudioUpgradesPanel state={state} onActionFeedback={showFeedback} />
+      )}
+
+      {dockTab === 'staff' && (
+        <StudioStaffPanel state={state} onActionFeedback={showFeedback} />
+      )}
+
+      {dockTab === 'combos' && <StudioCombosPanel state={state} />}
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <h1 className="game-page-title">Studio Floor</h1>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(20rem,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-3">
+          {(!dockOpen || desktop) && feedbackMessage}
           <StudioFloor
             state={state}
             selectedStationId={selectedStationId}
@@ -153,63 +203,83 @@ export function StudioView() {
             movingStationId={movingStationId}
             onSelectStation={handleSelectStation}
             onClickEmptyTile={handleClickEmptyTile}
+            onCancelPlacement={cancelPlacement}
           />
-        </div>
+          <div className="grid grid-cols-4 gap-1.5" aria-label="Studio tools" role="group">
+            {STUDIO_TOOLS.map(({ id, label, title, icon: Icon }) => (
+              <Button
+                key={id}
+                size="sm"
+                variant={desktop && dockTab === id ? 'primary' : 'outline'}
+                aria-pressed={desktop ? dockTab === id : undefined}
+                aria-label={title}
+                className="min-w-0 flex-col gap-1 px-0.5 py-2 md:flex-row"
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  cancelPlacement();
+                  if (id === 'station') setSelectedStationId(null);
+                  setDockTab(id);
+                  setDockOpen(true);
+                }}
+              >
+                <Icon />
+                {label}
+              </Button>
+            ))}
+          </div>
 
-        <div className="min-w-0 lg:col-span-5 space-y-3">
-          {dockTab === 'station' && (
-            <>
-              {selectedStation && (
-                <div className="flex justify-end">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => {
-                      setSelectedStationId(null);
-                      setMovingStationId(null);
-                    }}
-                  >
-                    Back to Build Catalog
-                  </Button>
+          {(rehearsal || (state.settings.showTutorialTips && (!hasTrained || !hasBattled))) && (
+            <section aria-label="Career objectives" className="session-board grid overflow-hidden rounded-md border border-border bg-card sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <div className="flex min-w-0 items-center gap-3 p-3 sm:p-4">
+                <Disc3 aria-hidden="true" className="session-disc h-10 w-10 shrink-0 p-2 text-gold" />
+                <div>
+                  <h2 className="font-game text-lg font-bold leading-tight">
+                    {rehearsal ? 'Rehearsal in progress' : !hasTrained ? 'Cut your first rehearsal' : 'Take the mic at Barangay Court'}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {rehearsal
+                      ? state.clock.paused
+                        ? 'The calendar is paused. Run the clock to finish the drill.'
+                        : `${Math.max(1, rehearsal.endTick - state.clock.totalTicks)} ticks left. MCs in rehearsal sit out showcases.`
+                      : !hasTrained
+                        ? trainingStation
+                          ? 'Pick a station and run a drill to build your MC’s stats.'
+                          : 'Build a station to start training your MC.'
+                        : 'Your first showcase is free to book and earns a battle video.'}
+                  </p>
                 </div>
-              )}
-              <StationPanel
-                state={state}
-                selectedStation={selectedStation}
-                pendingBuildType={pendingBuildType}
-                pendingBuildPos={pendingBuildPos}
-                movingStationId={movingStationId}
-                onStartBuild={(type) => {
-                  setSelectedStationId(null);
-                  setPendingBuildPos(null);
-                  setMovingStationId(null);
-                  setPendingBuildType(type);
-                }}
-                onCancelPlacement={() => {
-                  setPendingBuildType(null);
-                  setPendingBuildPos(null);
-                  setMovingStationId(null);
-                }}
-                onStartMove={(id) => {
-                  setPendingBuildType(null);
-                  setPendingBuildPos(null);
-                  setMovingStationId(id);
-                }}
-                onActionFeedback={showFeedback}
-              />
-            </>
+              </div>
+              <div className="flex flex-wrap gap-2 px-3 pb-3 sm:p-4">
+                {rehearsal && state.clock.paused ? (
+                  <Button size="sm" onClick={() => actions.setSpeed(1)}><Play />Run clock</Button>
+                ) : (!hasTrained || rehearsal) && trainingStation ? (
+                  <Button size="sm" onClick={() => handleSelectStation(trainingStation.id)}>
+                    <Wrench />{rehearsal ? 'View drill' : `Open ${STATION_DEFS[trainingStation.type].name}`}
+                  </Button>
+                ) : null}
+                {!hasBattled && !rehearsal && (
+                  <Button size="sm" variant={hasTrained || !trainingStation ? 'primary' : 'outline'} onClick={onOpenBattles}>
+                    <Mic />Book showcase
+                  </Button>
+                )}
+                {hasBattled && !hasTrained && !rehearsal && (
+                  <Button size="sm" variant="outline" onClick={onOpenTournaments}><Trophy />Tournament calendar</Button>
+                )}
+              </div>
+            </section>
           )}
-
-          {dockTab === 'upgrades' && (
-            <StudioUpgradesPanel state={state} onActionFeedback={showFeedback} />
-          )}
-
-          {dockTab === 'staff' && (
-            <StudioStaffPanel state={state} onActionFeedback={showFeedback} />
-          )}
-
-          {dockTab === 'combos' && <StudioCombosPanel state={state} />}
         </div>
+        {desktop ? dock : (
+          <Modal
+            open={dockOpen}
+            onClose={() => setDockOpen(false)}
+            title={selectedStation && dockTab === 'station' ? 'Station controls' : toolTitle}
+            size="lg"
+          >
+            {feedbackMessage && <div className="mb-3">{feedbackMessage}</div>}
+            {dock}
+          </Modal>
+        )}
       </div>
     </div>
   );

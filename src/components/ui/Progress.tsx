@@ -46,7 +46,7 @@ export function Progress({
       aria-valuemin={0}
       aria-valuemax={safeMax}
       className={cn(
-        'relative w-full overflow-hidden rounded-sm border border-border/80 bg-background/80',
+        'segment-track relative w-full overflow-hidden rounded-sm border border-border/80 bg-background/80',
         heightClass,
         className,
       )}

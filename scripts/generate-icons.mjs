@@ -1,7 +1,6 @@
-// Generates valid placeholder pixel-art PWA icons with zero dependencies.
+// Generates LIPTAP's pixel-art PWA icons with zero dependencies.
 // Output: public/icons/icon-192.png, icon-512.png, icon-maskable-512.png,
 //         apple-touch-icon.png, public/favicon.ico, public/favicon.svg
-// art-audio may replace these with polished art later (keep the same paths/sizes).
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,16 +11,16 @@ const pub = join(root, 'public');
 mkdirSync(join(pub, 'icons'), { recursive: true });
 
 // 16x16 pixel mic. Palette keys:
-// . bg plum, g gold, G gold-dark, w cream highlight, k ink, r crimson, s steel, S steel-dark
+// . enamel background, g amber, G amber shade, w cream, k ink, r clay, s steel, S steel shade
 const PALETTE = {
-  '.': [0x14, 0x10, 0x1f],
-  g: [0xf2, 0xb6, 0x32],
-  G: [0xb9, 0x83, 0x1a],
-  w: [0xf6, 0xec, 0xd8],
-  k: [0x0b, 0x08, 0x12],
-  r: [0xe8, 0x38, 0x4f],
-  s: [0x9a, 0x92, 0xad],
-  S: [0x5c, 0x55, 0x70],
+  '.': [0x12, 0x64, 0x5a],
+  g: [0xff, 0xc0, 0x52],
+  G: [0xd4, 0x89, 0x35],
+  w: [0xff, 0xf9, 0xe9],
+  k: [0x33, 0x25, 0x1b],
+  r: [0xa8, 0x32, 0x2e],
+  s: [0xe3, 0xca, 0x99],
+  S: [0x9e, 0x83, 0x65],
 };
 const GRID = [
   '................',
@@ -129,7 +128,7 @@ function svg() {
       rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="rgb(${r},${g},${b})"/>`);
     }),
   );
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect width="16" height="16" rx="2" fill="#14101f"/>${rects.join('')}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect width="16" height="16" rx="2" fill="rgb(${PALETTE['.'].join(',')})"/>${rects.join('')}</svg>\n`;
 }
 
 writeFileSync(join(pub, 'icons', 'icon-192.png'), renderPng(192, 0.06));

@@ -1,5 +1,4 @@
 import {
-  OUTLINE_COLOR,
   PALETTE_RAMPS,
   SKIN_RAMPS,
   blendHex,
@@ -12,27 +11,24 @@ import type {
   AccessoryStyle,
   Appearance,
   BodyType,
-  CapStyle,
-  HairStyle,
   MicStyle,
-  ShadesStyle,
   StationType,
   TopStyle,
 } from '@/types/game';
 import type { McAnimState } from '@/types/media';
 import {
   applyOutline,
+  blitGrid,
   createGrid,
   drawHLine,
   drawVLine,
   fillRect,
-  getPx,
   setPx,
   type PixelGrid,
 } from './pixelGrid';
 
-export const MC_GRID_W = 24;
-export const MC_GRID_H = 32;
+export const MC_GRID_W = 32;
+export const MC_GRID_H = 40;
 
 const gridCache = new Map<string, PixelGrid>();
 const MAX_GRID_CACHE = 800;
@@ -106,34 +102,6 @@ export function getMcFrameKey(
   ].join('|');
 }
 
-function drawBackHair(
-  grid: PixelGrid,
-  hair: HairStyle,
-  hairRamp: ShadeRamp,
-  headY: number,
-  cap: CapStyle,
-): void {
-  if (hair === 'long_tied') {
-    // Low ponytail dropping behind back of head/neck
-    fillRect(grid, 5, headY + 3, 2, 7, hairRamp.shadow);
-    setPx(grid, 6, headY + 4, hairRamp.base);
-    setPx(grid, 6, headY + 6, hairRamp.base);
-    setPx(grid, 5, headY + 9, hairRamp.highlight);
-  } else if (hair === 'dreads') {
-    fillRect(grid, 5, headY + 2, 2, 8, hairRamp.shadow);
-    setPx(grid, 6, headY + 3, hairRamp.base);
-    setPx(grid, 5, headY + 6, hairRamp.base);
-    setPx(grid, 6, headY + 8, hairRamp.base);
-    if (cap === 'none' || cap === 'headband') {
-      fillRect(grid, 16, headY + 3, 2, 6, hairRamp.shadow);
-      setPx(grid, 17, headY + 5, hairRamp.base);
-    }
-  } else if (hair === 'mullet') {
-    fillRect(grid, 6, headY + 4, 2, 6, hairRamp.shadow);
-    setPx(grid, 6, headY + 6, hairRamp.base);
-  }
-}
-
 function drawLegsAndShoes(
   grid: PixelGrid,
   metrics: BodyMetrics,
@@ -196,30 +164,6 @@ function drawLegsAndShoes(
   fillRect(grid, rightX + rightDx, rightShoeY, legW + 1, 1, shoeTop);
   fillRect(grid, rightX + rightDx, rightShoeY + 1, legW + 1, 1, '#f6ecd8');
   setPx(grid, rightX + rightDx + legW, rightShoeY, palette.trim);
-}
-
-function drawHeadBase(
-  grid: PixelGrid,
-  headY: number,
-  skin: ShadeRamp,
-  slim: boolean,
-  freckle: boolean,
-): void {
-  const x0 = slim ? 8 : 7;
-  const w = slim ? 8 : 10;
-  // Rounded 8px-tall chibi head
-  fillRect(grid, x0 + 1, headY, w - 2, 1, skin.highlight);
-  fillRect(grid, x0, headY + 1, w, 6, skin.base);
-  fillRect(grid, x0 + 1, headY + 7, w - 2, 1, skin.shadow);
-  // Subtle left cheek shading + right temple highlight
-  drawVLine(grid, x0, headY + 2, 4, skin.shadow);
-  fillRect(grid, x0 + 2, headY + 1, w - 4, 2, skin.highlight);
-  // Ears
-  setPx(grid, x0 - 1, headY + 4, skin.shadow);
-  setPx(grid, x0 + w, headY + 4, skin.base);
-  if (freckle) {
-    setPx(grid, x0 + 2, headY + 5, skin.shadow);
-  }
 }
 
 function drawTop(
@@ -335,272 +279,6 @@ function drawTop(
     setPx(grid, x - 2, y + 2, '#2c2442');
     setPx(grid, x - 1, y + 3, '#3a3056');
     setPx(grid, x - 2, y + 4, '#2c2442');
-  }
-}
-
-function drawFace(
-  grid: PixelGrid,
-  headY: number,
-  anim: McAnimState,
-  frame: number,
-  accessory: AccessoryStyle,
-): void {
-  const eyeY = headY + 4;
-  const mouthY = headY + 6;
-  const blink = anim === 'idle' && frame === 3;
-
-  if (anim === 'hype') {
-    // Happy ^ ^ curved eyes + big grin
-    setPx(grid, 10, eyeY, OUTLINE_COLOR);
-    setPx(grid, 11, eyeY - 1, OUTLINE_COLOR);
-    setPx(grid, 14, eyeY, OUTLINE_COLOR);
-    setPx(grid, 15, eyeY - 1, OUTLINE_COLOR);
-    fillRect(grid, 11, mouthY, 3, 1, '#f6ecd8');
-    if (accessory === 'grillz') {
-      setPx(grid, 12, mouthY, '#f2b632');
-    }
-  } else if (anim === 'choke') {
-    // Wide panicked eyes + shaky mouth + falling cyan sweat drop!
-    setPx(grid, 10, eyeY - 1, '#ffffff');
-    setPx(grid, 10, eyeY, OUTLINE_COLOR);
-    setPx(grid, 14, eyeY - 1, '#ffffff');
-    setPx(grid, 14, eyeY, OUTLINE_COLOR);
-    setPx(grid, 12, mouthY, OUTLINE_COLOR);
-    setPx(grid, 13, mouthY, '#7a2b3b');
-    const dropY = headY + 2 + (frame % 3);
-    setPx(grid, 8, dropY, '#3cc4b8');
-    setPx(grid, 8, dropY + 1, '#a9f3eb');
-  } else if (anim === 'rap') {
-    // Fierce focused brows + animated open mic mouth
-    setPx(grid, 10, eyeY - 1, OUTLINE_COLOR);
-    setPx(grid, 11, eyeY, OUTLINE_COLOR);
-    setPx(grid, 14, eyeY, OUTLINE_COLOR);
-    setPx(grid, 15, eyeY - 1, OUTLINE_COLOR);
-    setPx(grid, 10, eyeY, OUTLINE_COLOR);
-    setPx(grid, 14, eyeY + 1, OUTLINE_COLOR);
-    setPx(grid, 10, eyeY + 1, OUTLINE_COLOR);
-    if (frame % 2 === 0) {
-      fillRect(grid, 11, mouthY, 3, 1, '#4d1424');
-      setPx(grid, 12, mouthY, accessory === 'grillz' ? '#f2b632' : '#f6ecd8');
-    } else {
-      fillRect(grid, 11, mouthY, 2, 1, '#4d1424');
-    }
-  } else {
-    // Idle / walk / train eyes + periodic blink
-    if (blink) {
-      drawHLine(grid, 10, eyeY + 1, 2, OUTLINE_COLOR);
-      drawHLine(grid, 14, eyeY + 1, 2, OUTLINE_COLOR);
-    } else {
-      fillRect(grid, 10, eyeY, 1, 2, OUTLINE_COLOR);
-      fillRect(grid, 14, eyeY, 1, 2, OUTLINE_COLOR);
-      setPx(grid, 10, eyeY, '#2c2442');
-      setPx(grid, 14, eyeY, '#2c2442');
-    }
-    // Confident smirk
-    setPx(grid, 11, mouthY, '#6e3d34');
-    setPx(grid, 12, mouthY, '#6e3d34');
-    if (accessory === 'grillz' && frame === 1) {
-      setPx(grid, 12, mouthY, '#f2b632');
-    }
-  }
-}
-
-function drawHair(
-  grid: PixelGrid,
-  hair: HairStyle,
-  hairRamp: ShadeRamp,
-  headY: number,
-  cap: CapStyle,
-  slim: boolean,
-): void {
-  const capped = cap !== 'none' && cap !== 'headband';
-  const x0 = slim ? 8 : 7;
-  const w = slim ? 8 : 10;
-
-  if (hair === 'bald') return;
-
-  if (capped) {
-    // Sideburns / temple peek under cap
-    setPx(grid, x0, headY + 3, hairRamp.shadow);
-    setPx(grid, x0 + w - 1, headY + 3, hairRamp.base);
-    if (hair === 'curly_top') {
-      setPx(grid, x0 + 1, headY + 2, hairRamp.base);
-      setPx(grid, x0 + w - 2, headY + 2, hairRamp.highlight);
-    }
-    return;
-  }
-
-  switch (hair) {
-    case 'buzz': {
-      fillRect(grid, x0 + 1, headY, w - 2, 2, hairRamp.shadow);
-      drawHLine(grid, x0 + 2, headY, w - 4, hairRamp.base);
-      break;
-    }
-    case 'fade': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.base);
-      drawHLine(grid, x0 + 2, headY - 1, w - 4, hairRamp.highlight);
-      fillRect(grid, x0, headY + 1, w, 1, hairRamp.shadow);
-      setPx(grid, x0, headY + 2, hairRamp.shadow);
-      break;
-    }
-    case 'mohawk': {
-      fillRect(grid, 10, headY - 3, 4, 4, hairRamp.base);
-      drawVLine(grid, 11, headY - 3, 3, hairRamp.highlight);
-      drawVLine(grid, 13, headY - 2, 3, hairRamp.shadow);
-      break;
-    }
-    case 'cornrows': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.shadow);
-      for (let rx = x0 + 1; rx < x0 + w - 1; rx += 2) {
-        drawVLine(grid, rx, headY - 1, 3, hairRamp.highlight);
-      }
-      break;
-    }
-    case 'dreads': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.base);
-      drawVLine(grid, x0, headY, 5, hairRamp.shadow);
-      drawVLine(grid, x0 + w - 1, headY + 1, 4, hairRamp.base);
-      break;
-    }
-    case 'curly_top': {
-      fillRect(grid, x0, headY - 2, w, 3, hairRamp.base);
-      fillRect(grid, x0 + 1, headY - 2, w - 2, 1, hairRamp.highlight);
-      setPx(grid, x0 + 2, headY - 1, hairRamp.shadow);
-      setPx(grid, x0 + w - 3, headY - 1, hairRamp.highlight);
-      setPx(grid, x0 - 1, headY, hairRamp.shadow);
-      setPx(grid, x0 + w, headY, hairRamp.base);
-      break;
-    }
-    case 'long_tied': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.base);
-      drawHLine(grid, x0 + 2, headY - 1, w - 4, hairRamp.highlight);
-      setPx(grid, x0, headY + 1, hairRamp.shadow);
-      setPx(grid, x0 + w - 1, headY + 1, hairRamp.base);
-      break;
-    }
-    case 'mullet': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.base);
-      drawHLine(grid, x0 + 3, headY, w - 5, hairRamp.highlight);
-      setPx(grid, x0, headY + 1, hairRamp.shadow);
-      break;
-    }
-    case 'side_part': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, hairRamp.base);
-      drawHLine(grid, x0 + 3, headY - 1, w - 4, hairRamp.highlight);
-      setPx(grid, x0 + 2, headY, hairRamp.shadow);
-      setPx(grid, x0, headY + 1, hairRamp.shadow);
-      setPx(grid, x0 + w - 1, headY + 1, hairRamp.base);
-      break;
-    }
-  }
-}
-
-function drawCap(
-  grid: PixelGrid,
-  cap: CapStyle,
-  capRamp: ShadeRamp,
-  palette: PaletteRamp,
-  headY: number,
-  slim: boolean,
-): void {
-  if (cap === 'none') return;
-  const x0 = slim ? 8 : 7;
-  const w = slim ? 8 : 10;
-
-  switch (cap) {
-    case 'snapback': {
-      fillRect(grid, x0 + 1, headY - 2, w - 2, 3, capRamp.base);
-      drawHLine(grid, x0 + 2, headY - 2, w - 4, capRamp.highlight);
-      setPx(grid, x0 + Math.floor(w / 2), headY - 2, palette.secondary);
-      // Flat forward brim + gold sticker dot
-      drawHLine(grid, x0 + 2, headY + 1, w + 1, capRamp.shadow);
-      setPx(grid, x0 + w + 1, headY + 1, palette.secondary);
-      break;
-    }
-    case 'fitted': {
-      fillRect(grid, x0 + 1, headY - 2, w - 2, 3, capRamp.base);
-      drawHLine(grid, x0 + 2, headY - 2, w - 4, capRamp.highlight);
-      setPx(grid, x0 + 4, headY, palette.trim);
-      // Curved brim
-      drawHLine(grid, x0 + 3, headY + 1, w - 1, capRamp.shadow);
-      setPx(grid, x0 + w + 1, headY + 2, capRamp.shadow);
-      break;
-    }
-    case 'backwards_cap': {
-      fillRect(grid, x0 + 1, headY - 2, w - 2, 3, capRamp.base);
-      drawHLine(grid, x0 + 2, headY - 2, w - 4, capRamp.highlight);
-      // Plastic snapback strap hole + backwards brim sticking left!
-      drawHLine(grid, x0 + 3, headY, 3, palette.secondary);
-      drawHLine(grid, x0 - 3, headY + 1, 5, capRamp.shadow);
-      break;
-    }
-    case 'bucket': {
-      fillRect(grid, x0 + 1, headY - 2, w - 2, 3, capRamp.base);
-      drawHLine(grid, x0 + 1, headY, w - 2, palette.secondary);
-      drawHLine(grid, x0 - 1, headY + 1, w + 2, capRamp.shadow);
-      setPx(grid, x0 - 1, headY + 2, capRamp.shadow);
-      setPx(grid, x0 + w, headY + 2, capRamp.base);
-      break;
-    }
-    case 'beanie': {
-      fillRect(grid, x0 + 2, headY - 3, w - 4, 2, capRamp.base);
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 2, capRamp.shadow);
-      drawHLine(grid, x0 + 1, headY, w - 2, capRamp.highlight);
-      setPx(grid, x0 + 3, headY - 3, capRamp.highlight);
-      break;
-    }
-    case 'durag': {
-      fillRect(grid, x0 + 1, headY - 1, w - 2, 3, capRamp.base);
-      drawHLine(grid, x0 + 2, headY - 1, w - 4, capRamp.highlight);
-      // Trailing durag cape at back
-      fillRect(grid, x0 - 2, headY + 2, 2, 5, capRamp.shadow);
-      setPx(grid, x0 - 1, headY + 4, capRamp.base);
-      break;
-    }
-    case 'headband': {
-      drawHLine(grid, x0, headY + 2, w, capRamp.base);
-      setPx(grid, x0 + 2, headY + 2, palette.secondary);
-      setPx(grid, x0 - 1, headY + 2, capRamp.shadow);
-      break;
-    }
-  }
-}
-
-function drawShades(grid: PixelGrid, shades: ShadesStyle, headY: number): void {
-  if (shades === 'none') return;
-  const y = headY + 4;
-  switch (shades) {
-    case 'aviator': {
-      fillRect(grid, 9, y, 3, 2, '#14101f');
-      fillRect(grid, 13, y, 3, 2, '#14101f');
-      setPx(grid, 12, y, '#f2b632'); // gold bridge
-      setPx(grid, 10, y, '#5c5570');
-      setPx(grid, 14, y, '#5c5570');
-      break;
-    }
-    case 'square': {
-      fillRect(grid, 9, y, 3, 2, '#14101f');
-      fillRect(grid, 13, y, 3, 2, '#14101f');
-      drawHLine(grid, 9, y, 7, '#2c2442');
-      setPx(grid, 10, y, '#f6ecd8');
-      setPx(grid, 14, y, '#f6ecd8');
-      break;
-    }
-    case 'round': {
-      fillRect(grid, 9, y, 2, 2, '#1f1930');
-      fillRect(grid, 13, y, 2, 2, '#1f1930');
-      setPx(grid, 12, y, '#b9831a');
-      setPx(grid, 9, y, '#3cc4b8');
-      setPx(grid, 13, y, '#3cc4b8');
-      break;
-    }
-    case 'sport_visor': {
-      drawHLine(grid, 9, y, 7, '#3cc4b8');
-      drawHLine(grid, 9, y + 1, 7, '#14101f');
-      setPx(grid, 11, y, '#f6ecd8');
-      setPx(grid, 14, y, '#f2b632');
-      break;
-    }
   }
 }
 
@@ -776,9 +454,81 @@ function drawFrontArmAndMic(
 }
 
 /**
- * Deterministically compose a 24x32 Kairosoft-meets-FlipTop pixel sprite grid
- * across 7 Z-ordered layers with a 1px `#14101f` dark pixel outline.
+ * Deterministically compose a 32x40 Kairosoft-meets-FlipTop pixel sprite grid
+ * across 7 Z-ordered layers with a 1px warm ink pixel outline.
  */
+function drawHead(grid: PixelGrid, a: Appearance, anim: McAnimState, frame: number, x: number, y: number) {
+  const skin = SKIN_RAMPS[a.skin];
+  const hair = deriveShadeRamp(a.hairColor || '#35261d');
+  const cap = deriveShadeRamp(a.capColor || PALETTE_RAMPS[a.palette].secondary);
+  const ink = '#2b1e16';
+  const r = (dx: number, dy: number, w: number, h: number, color: string) =>
+    fillRect(grid, x + dx, y + dy, w, h, color);
+
+  r(3, 1, 11, 2, skin.highlight);
+  r(1, 3, 15, 9, skin.base);
+  r(0, 8, 3, 3, skin.shadow);
+  r(2, 12, 13, 2, skin.base);
+  r(4, 14, 9, 1, skin.shadow);
+  r(2, 11, 2, 2, skin.shadow);
+  r(15, 9, 2, 2, skin.highlight);
+  r(10, 10, 1, 1, skin.shadow);
+  if (a.seed % 3 === 0) r(4, 10, 1, 1, skin.shadow);
+  const blink = anim === 'idle' && frame === 3;
+  const fierce = anim === 'rap' || anim === 'train';
+  for (const eye of [5, 12]) {
+    r(eye, 5 + Number(fierce && eye === 5), 3, 1, hair.shadow);
+    if (blink || anim === 'hype') {
+      r(eye, 8, 3, 1, ink);
+      if (!blink) r(eye + 1, 7, 1, 1, ink);
+    } else {
+      r(eye, 7, 3, anim === 'choke' ? 3 : 2, '#fff8df');
+      r(eye + Number(!(frame === 2 && anim === 'walk')), 7, 2, 2, ink);
+      r(eye + 2, 7, 1, 1, '#ffe5af');
+    }
+  }
+  r(9, 12, anim === 'hype' ? 5 : 3, anim === 'choke' || anim === 'rap' ? 2 : 1, '#713a36');
+  if (anim === 'hype' || (anim === 'rap' && frame % 2)) r(10, 12, 3, 1, a.accessory === 'grillz' ? '#ffce60' : '#fff8df');
+  if (a.hair !== 'bald') {
+    r(3, 0, 11, 2, hair.base);
+    r(1, 2, 15, a.hair === 'buzz' ? 1 : 3, hair.base);
+    r(1, 4, 2, a.hair === 'fade' ? 2 : 4, hair.shadow);
+    if (a.hair === 'side_part') r(3, 3, 6, 2, hair.highlight);
+    if (a.hair === 'mohawk') { r(7,-3,4,5,hair.base); r(8,-4,2,2,hair.highlight); }
+    if (['cornrows', 'curly_top', 'dreads'].includes(a.hair)) {
+      for (let i = 2; i < 15; i += 3) r(i, a.hair === 'curly_top' ? -1 - i % 2 : 1, 2, a.hair === 'dreads' ? 5 + i % 3 : 3, hair.highlight);
+    }
+    if (a.hair === 'long_tied' || a.hair === 'mullet') r(-1, 6, 3, a.hair === 'mullet' ? 8 : 5, hair.shadow);
+  }
+  if (a.cap !== 'none') {
+    if (a.cap !== 'headband') {
+      r(4, -2, 9, 1, cap.highlight);
+      r(2, -1, 13, 2, cap.base);
+      r(1, 1, 15, 3, cap.base);
+      r(3, 0, 2, 2, cap.highlight);
+      if (a.cap === 'snapback' || a.cap === 'fitted') {
+        r(11, 0, 2, 2, '#ffe0a5');
+        r(12, 2, 2, 1, cap.shadow);
+      }
+    }
+    r(1,3,15,a.cap === 'beanie' ? 3 : 2,cap.shadow);
+    if (a.cap === 'snapback' || a.cap === 'fitted') r(11,4,a.cap === 'fitted' ? 7 : 9,2,cap.base);
+    if (a.cap === 'bucket') r(-1,4,20,2,cap.base);
+    if (a.cap === 'backwards_cap' || a.cap === 'durag') r(-3,4,5,a.cap === 'durag' ? 5 : 2,cap.base);
+  }
+  if (a.shades !== 'none') {
+    r(2,7,14,1,ink);
+    for (const lens of [4,11]) {
+      r(lens,7,5,a.shades === 'sport_visor' ? 2 : 3,'#35413e');
+      r(lens+1,7,a.shades === 'square' ? 2 : 1,1,'#c1e3ce');
+      if (a.shades === 'aviator' || a.shades === 'round') r(lens+1,10,3,1,ink);
+    }
+  }
+  if (a.accessory === 'earring') r(1,11,2,2,'#ffcc58');
+  if (a.accessory === 'headphones') { r(0,4,2,5,ink); r(-1,8,4,4,'#487b70'); }
+  if (anim === 'choke') { r(16,5+frame,1,3,'#72bdb7'); r(15,7+frame,1,1,'#d4f4e7'); }
+}
+
 export function buildMcSpriteGrid(
   appearance: Appearance,
   anim: McAnimState = 'idle',
@@ -790,79 +540,27 @@ export function buildMcSpriteGrid(
   const cached = gridCache.get(key);
   if (cached) return cached;
 
-  const grid = createGrid(MC_GRID_W, MC_GRID_H);
-  const rng = createRng(appearance.seed);
-  const freckle = rng.chance(0.28);
-
-  const metrics = BODY_METRICS[appearance.body] ?? BODY_METRICS.regular;
-  const skinRamp = SKIN_RAMPS[appearance.skin] ?? SKIN_RAMPS.kayumanggi;
-  const palette = PALETTE_RAMPS[appearance.palette] ?? PALETTE_RAMPS.barangay_night;
-  const topRamp = deriveShadeRamp(appearance.topColor || palette.primary);
-  const hairRamp = deriveShadeRamp(appearance.hairColor || '#1a1410');
-  const capRamp = deriveShadeRamp(appearance.capColor || palette.secondary);
-  const pantsColor = blendHex(palette.primary, '#1f1930', 0.65);
-  const pantsShadow = blendHex(pantsColor, '#14101f', 0.35);
-  const shoeTop = rng.chance(0.5) ? palette.primary : '#2c2442';
-
-  let bounceY = 0;
-  if (anim === 'idle' && (safeFrame === 1 || safeFrame === 2)) {
-    bounceY = 1;
-  } else if (anim === 'rap' && (safeFrame === 1 || safeFrame === 3)) {
-    bounceY = -1;
-  } else if (anim === 'hype' && (safeFrame === 1 || safeFrame === 2)) {
-    bounceY = -2;
-  } else if (anim === 'train' && safeFrame === 1) {
-    bounceY = 1;
-  }
-
-  const headY = 6 + metrics.headOffsetY + bounceY;
-  const slimHead = appearance.body === 'slim';
-
-  // Layer 2: Back hair & Legs/Shoes
-  drawBackHair(grid, appearance.hair, hairRamp, headY, appearance.cap);
-  drawLegsAndShoes(
-    grid,
-    metrics,
-    anim,
-    safeFrame,
-    palette,
-    pantsColor,
-    pantsShadow,
-    shoeTop,
-    bounceY,
-  );
-
-  // Layer 3 & 4: Top/Torso & Head Skin
-  drawTop(grid, appearance.top, topRamp, palette, skinRamp, metrics, bounceY, appearance.accessory);
-  drawHeadBase(grid, headY, skinRamp, slimHead, freckle);
-
-  // Layer 5: Face & Expression
-  drawFace(grid, headY, anim, safeFrame, appearance.accessory);
-
-  // Layer 6: Hair, Cap, Shades, Accessories
-  drawHair(grid, appearance.hair, hairRamp, headY, appearance.cap, slimHead);
-  drawCap(grid, appearance.cap, capRamp, palette, headY, slimHead);
-  drawShades(grid, appearance.shades, headY);
-  drawAccessories(grid, appearance.accessory, headY, metrics, bounceY, palette);
-
-  // Layer 7: Front Arm & Mic
-  drawFrontArmAndMic(grid, appearance, skinRamp, topRamp, metrics, anim, safeFrame, bounceY, station);
-
-  // 1px dark outline around character silhouette
-  const outlined = applyOutline(grid, OUTLINE_COLOR);
-
-  // Layer 1 (painted behind feet where transparent): subtle shadow ring
-  const shadowY = metrics.torsoBottom + metrics.legHeight + 3;
-  for (let sx = 7; sx <= 16; sx++) {
-    if (getPx(outlined, sx, shadowY) === null) {
-      setPx(outlined, sx, shadowY, 'rgba(12, 8, 20, 0.45)');
-    }
-  }
-  for (let sx = 9; sx <= 14; sx++) {
-    if (getPx(outlined, sx, shadowY + 1) === null) {
-      setPx(outlined, sx, shadowY + 1, 'rgba(12, 8, 20, 0.3)');
-    }
-  }
+  const figure = createGrid(MC_GRID_W, MC_GRID_H);
+  const clothes = createGrid(MC_GRID_W, MC_GRID_H);
+  const metrics = BODY_METRICS[appearance.body];
+  const palette = PALETTE_RAMPS[appearance.palette];
+  const skin = SKIN_RAMPS[appearance.skin];
+  const top = deriveShadeRamp(appearance.topColor || palette.primary);
+  const pants = blendHex(palette.primary, '#2b2430', 0.7);
+  const bounce = anim === 'hype' ? [0,-2,-3,-1][safeFrame]! : Number(safeFrame === 2);
+  const lean = anim === 'rap' ? 1 + safeFrame % 2 : 0;
+  const shoe = createRng(appearance.seed).chance(0.5) ? palette.trim : '#725449';
+  drawLegsAndShoes(clothes, metrics, anim, safeFrame, palette, pants, '#382c32', shoe, bounce);
+  drawTop(clothes, appearance.top, top, palette, skin, metrics, bounce, appearance.accessory);
+  drawAccessories(clothes, appearance.accessory, 6, metrics, bounce, palette);
+  blitGrid(figure, clothes, 4, 7);
+  fillRect(figure, 14 + lean, 19 + bounce, 5, 4, skin.shadow);
+  drawHead(figure, appearance, anim, safeFrame, 7 + lean,
+    6 + bounce + metrics.headOffsetY + (anim === 'choke' ? 2 : 0));
+  const hand = createGrid(MC_GRID_W, MC_GRID_H);
+  drawFrontArmAndMic(hand, appearance, skin, top, metrics, anim, safeFrame, bounce, station);
+  blitGrid(figure, hand, 4 + lean, 7);
+  const outlined = applyOutline(figure, '#2b1e16');
 
   if (gridCache.size >= MAX_GRID_CACHE) {
     const oldest = gridCache.keys().next().value;

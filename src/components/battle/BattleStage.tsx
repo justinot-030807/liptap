@@ -1,3 +1,4 @@
+import { hostArt, useRoomImage } from '@/sprites/roomArt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -20,7 +21,7 @@ import { BEATS, JUDGES, TACTICS, TACTIC_LIST, VENUES_BY_ID } from '@/data';
 import { getBeatById, getMcById, getVenueById, useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { cn } from '@/lib/utils';
-import { EmoteSprite, McSprite, VenueBackdrop } from '@/sprites';
+import { EmoteSprite, McPortrait, McSprite, VenueBackdrop } from '@/sprites';
 import type { EmoteKind, McAnimState } from '@/types/media';
 import type {
   BattleEvent,
@@ -93,6 +94,7 @@ function getMcAnimForStage(
     latestEvent.mcId === mcId ||
     (!latestEvent.mcId && latestEvent.side === side);
 
+  if (latestEvent.kind === 'punchline' && latestEvent.side && latestEvent.side !== side) return 'choke';
   if (latestEvent.kind === 'choke' && isThisMc) return 'choke';
   if (
     isThisMc &&
@@ -114,14 +116,14 @@ function getMcAnimForStage(
 }
 
 function getCalloutTone(ev: BattleEvent | undefined) {
-  if (!ev) return 'border-gold/50 bg-background/90 text-gold';
-  if (ev.kind === 'choke') return 'border-crimson bg-crimson/20 text-crimson';
-  if (ev.kind === 'rebuttal') return 'border-teal bg-teal/20 text-teal';
+  if (!ev) return 'border-gold bg-background text-gold';
+  if (ev.kind === 'choke') return 'border-crimson bg-card text-crimson';
+  if (ev.kind === 'rebuttal') return 'border-teal bg-card text-teal';
   if (ev.kind === 'punchline' || ev.kind === 'verdict') {
-    return 'border-gold bg-gold/20 text-gold';
+    return 'border-gold bg-primary text-primary-foreground';
   }
-  if (ev.kind === 'time_call') return 'border-warning bg-warning/20 text-warning';
-  return 'border-gold/50 bg-background/90 text-gold';
+  if (ev.kind === 'time_call') return 'border-warning bg-card text-warning';
+  return 'border-gold bg-background text-gold';
 }
 
 function getEventLogTone(ev: BattleEvent) {
@@ -189,6 +191,7 @@ function SignedHypeMeter({
           className="absolute top-0 bottom-0 left-1/2 bg-hype-b transition-all duration-300"
           style={{ width: `${bWidth}%` }}
         />
+        <span aria-hidden="true" className={"hype-needle absolute inset-y-0 w-1 -translate-x-1/2 border-x border-ink bg-primary transition-[left]" + (Math.abs(clamped) > 55 ? " hot" : "")} style={{left: (50 - clamped / 2) + '%'}} />
         {/* Center zero marker */}
         <div className="absolute top-0 bottom-0 left-1/2 w-0.5 -translate-x-1/2 bg-foreground/80" />
       </div>
@@ -206,6 +209,8 @@ export function BattleStage({
   const actions = useGame((s) => s.actions);
   const battle = state?.battles.live ?? null;
 
+  const host = useRoomImage(hostArt());
+  const [boostedEvent, setBoostedEvent] = useState<string>();
   const [beatPhase, setBeatPhase] = useState(0);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [playbackPaused, setPlaybackPaused] = useState(false);
@@ -216,10 +221,11 @@ export function BattleStage({
 
   const prevCursorRef = useRef<number>(0);
   const prevBattleIdRef = useRef<string | null>(null);
-  const logEndRef = useRef<HTMLDivElement | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
 
   const reducedMotion = state?.settings.reducedMotion ?? false;
   const muted = state?.settings.muted ?? false;
+  const textSpeed = state?.settings.textSpeed ?? 'normal';
 
   const currentRoundIdx = battle ? Math.max(0, battle.currentRound - 1) : 0;
   const currentBeatId = battle?.setup.beatIds[currentRoundIdx];
@@ -255,7 +261,7 @@ export function BattleStage({
 
   // Stop beat when stage unmounts or exits playing phase
   useEffect(() => {
-    if (!battle || battle.phase !== 'round_playing') {
+    if (!battle || battle.phase !== 'round_playing' || playbackPaused) {
       audioEngine.stopBeat();
       return;
     }
@@ -265,7 +271,7 @@ export function BattleStage({
     return () => {
       audioEngine.stopBeat();
     };
-  }, [battle?.setup.id, battle?.phase, battle?.currentRound, currentBeat]);
+  }, [battle?.setup.id, battle?.phase, battle?.currentRound, currentBeat, playbackPaused]);
 
   // Auto-advance playback during `round_playing`
   useEffect(() => {
@@ -274,13 +280,14 @@ export function BattleStage({
       currentBeat.bpm > 0
         ? Math.max(450, Math.round((60000 / currentBeat.bpm) * 2))
         : 1150;
-    const intervalMs = Math.max(260, Math.round(baseMs / speed));
+    const readingMultiplier = textSpeed === 'slow' ? 1.4 : textSpeed === 'fast' ? 0.7 : 1;
+    const intervalMs = Math.max(260, Math.round(baseMs * readingMultiplier / speed));
 
     const timer = window.setInterval(() => {
       actions.advancePlayback(1);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, actions]);
+  }, [battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, textSpeed, actions]);
 
   // Trigger SFX on newly revealed battle events
   useEffect(() => {
@@ -333,14 +340,9 @@ export function BattleStage({
       }
     }
 
-    if (
-      logEndRef.current &&
-      typeof logEndRef.current.scrollIntoView === 'function' &&
-      !reducedMotion
-    ) {
-      logEndRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
-  }, [battle, battle?.playbackCursor, reducedMotion]);
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [battle, battle?.playbackCursor]);
 
   const handleChooseTactic = useCallback(
     (tactic: BattleTactic) => {
@@ -456,6 +458,10 @@ export function BattleStage({
   const currentRoundObj = battle.rounds.find(
     (r) => r.number === battle.currentRound,
   );
+  const hostCall = ['host_call','round_start','time_call','verdict'].includes(latestEvent?.kind ?? '');
+  const speaker = hostCall ? undefined : latestEvent?.mcId
+    ? getMcById(state, latestEvent.mcId)
+    : latestEvent?.side === 'A' ? sideAMcs[0] : latestEvent?.side === 'B' ? sideBMcs[0] : undefined;
   const speakerSide = latestEvent?.side;
   const speakerTactic =
     speakerSide && currentRoundObj
@@ -465,7 +471,7 @@ export function BattleStage({
   const overlayCallout =
     latestEvent?.popup ??
     (latestEvent?.kind === 'punchline'
-      ? 'OHHHHH!'
+      ? (latestEvent.impact >= 0.7 ? 'OHHHHH!' : 'BARS!')
       : latestEvent?.kind === 'rebuttal'
         ? 'REBUTTAL!'
         : latestEvent?.kind === 'choke'
@@ -491,10 +497,10 @@ export function BattleStage({
       className={cn('space-y-4', className)}
     >
       {/* Top Arena Header Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
+      <header className="game-case flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-[family-name:var(--font-pixel)] text-base sm:text-lg text-gold">
+            <h2 className="game-page-title">
               {venue?.name ?? 'FLIPTOP STAGE'}
             </h2>
             <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-xs text-foreground tabular-nums">
@@ -527,7 +533,8 @@ export function BattleStage({
                   : 'border-border bg-secondary text-foreground',
             )}
           >
-            <Mic className="h-3.5 w-3.5 text-gold" />
+            <span className="beat-eq" aria-hidden="true">{[1,4,2,5,3].map(n =>
+              <i key={n} style={{height: currentBeat.bpm && !reducedMotion && !playbackPaused && battle.phase === 'round_playing' ? 3 + (beatPhase * n + n) % 12 : 3}} />)}</span>
             <span className="font-[family-name:var(--font-game)]">
               {currentBeat.name}
             </span>
@@ -539,7 +546,7 @@ export function BattleStage({
           <button
             type="button"
             onClick={toggleMute}
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent"
+            className="inline-flex size-11 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent"
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             title={muted ? 'Unmute audio' : 'Mute audio'}
           >
@@ -559,17 +566,20 @@ export function BattleStage({
       )}
 
       {/* Pixel Arena Canvas */}
-      <div className="relative overflow-hidden rounded-md border border-border bg-background">
+      <div className="game-case battle-floor relative overflow-hidden">
         {/* Venue Backdrop */}
-        <div className="relative min-h-[260px] sm:min-h-[320px] w-full flex flex-col justify-between">
+        <div className="relative flex min-h-[196px] w-full flex-col justify-between sm:min-h-[300px]">
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             <VenueBackdrop
               backdrop={venue?.backdrop ?? 'court'}
               hype={displayedCrowdHype}
               beatPhase={beatPhase}
+              reducedMotion={reducedMotion}
+              paused={playbackPaused}
+              impact={latestEvent && (latestEvent.impact >= 0.7 || latestEvent.kind === 'choke') ? latestEvent.id : undefined}
               className="h-full w-full"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-background/75 via-transparent to-background/35" />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink/45 via-transparent to-ink/15" />
           </div>
 
           {/* Top Host Badge & Big Impact Callout */}
@@ -579,7 +589,7 @@ export function BattleStage({
                 HOST
               </span>
               <span className="text-foreground">
-                {latestEvent?.kind === 'host_call' || latestEvent?.kind === 'round_start'
+                {hostCall && latestEvent
                   ? latestEvent.text
                   : 'Mga kasama! Make some noise!'}
               </span>
@@ -587,10 +597,11 @@ export function BattleStage({
 
             {overlayCallout && (
               <div
+                key={battle.playbackCursor}
                 className={cn(
-                  'rounded border px-3 py-1 font-[family-name:var(--font-pixel)] text-sm sm:text-base tracking-wide shadow-md',
+                  'arena-stamp px-3 py-1 font-pixel text-sm sm:text-base',
                   getCalloutTone(latestEvent),
-                  !reducedMotion && latestEvent && latestEvent.impact >= 0.7 && 'animate-bounce',
+                  !reducedMotion && latestEvent && latestEvent.impact >= 0.7 && 'battle-impact',
                 )}
               >
                 {overlayCallout}
@@ -599,14 +610,18 @@ export function BattleStage({
           </div>
 
           {/* Stage Battlers: Side A (Left) vs Side B (Right) */}
-          <div className="relative z-10 grid grid-cols-2 items-end gap-2 px-3 pb-3 pt-4 sm:px-8">
+          <div className="relative z-10 grid grid-cols-2 items-end gap-2 px-[5%] pb-2 pt-3 sm:px-[17%]">
+            {host && <div className="stage-host" aria-label="Battle host">
+              <img key={latestEvent?.id} alt="Host" src={host.src} className={cn('pixel', !reducedMotion &&
+                hostCall && 'host-call')} />
+            </div>}
+            {boostedEvent && boostedEvent === latestEvent?.id && <div aria-hidden="true" className="crowd-confetti">{Array.from({length: 12}, (_, i) =>
+              <i key={i} style={{left: (8 + i * 7) + '%', top: (12 + i % 3 * 8) + '%'}} />)}</div>}
             {/* Side A Corner */}
-            <div className="flex flex-col items-start gap-2">
-              <div className="flex items-end gap-1.5 sm:gap-3">
+            <div className="flex min-w-0 flex-col items-start gap-2">
+              <div className="flex w-full items-end gap-1 sm:gap-3">
                 {sideAMcs.map((mc) => {
-                  const isActiveSpeaker =
-                    latestEvent?.mcId === mc.id ||
-                    (latestEvent?.side === 'A' && !latestEvent.mcId);
+                  const isActiveSpeaker = speaker?.id === mc.id;
                   const anim = getMcAnimForStage(
                     mc.id,
                     'A',
@@ -614,32 +629,32 @@ export function BattleStage({
                     latestEvent,
                     winnerFromResult,
                   );
-                  const showEmote = isActiveSpeaker && activeEmote;
                   const stm = Math.max(0, Math.min(100, Math.round(battle.stamina[mc.id] ?? 100)));
 
                   return (
-                    <div key={mc.id} className="relative flex flex-col items-center">
-                      {showEmote && activeEmote && (
-                        <div className="mb-1 rounded border border-teal/50 bg-card/95 p-1 shadow-sm">
-                          <EmoteSprite kind={activeEmote} scale={2} />
+                    <div key={mc.id} className="relative flex min-w-0 max-w-28 flex-1 flex-col items-center">
+                      {isActiveSpeaker && latestEvent && (
+                        <div key={latestEvent.id} className="spitter-bubble" data-pulse={isBeatPulse && !reducedMotion}>
+                          <EmoteSprite kind={activeEmote ?? 'bars'} scale={1} />
+                          <span>{latestEvent.text}</span>
                         </div>
                       )}
                       <div
                         className={cn(
-                          'rounded-md border px-2 py-1 transition-all',
+                          'stage-rapper px-1',
                           isActiveSpeaker
-                            ? 'border-teal/80 bg-teal/15'
+                            ? 'stage-speaking'
                             : 'border-transparent',
                         )}
                       >
-                        <McSprite
+                        <McSprite shadow
                           appearance={mc.appearance}
                           anim={anim}
                           facing="right"
-                          scale={3}
+                          scale={sideAMcs.length > 1 ? 2 : 3}
                         />
                       </div>
-                      <div className="mt-1.5 w-24 sm:w-28 rounded border border-border bg-card/90 px-2 py-1">
+                      <div className="mt-1.5 w-full rounded border border-border bg-card px-1.5 py-1 sm:px-2">
                         <div className="truncate font-[family-name:var(--font-game)] text-xs font-semibold text-teal">
                           {mc.stageName}
                         </div>
@@ -664,12 +679,10 @@ export function BattleStage({
             </div>
 
             {/* Side B Corner */}
-            <div className="flex flex-col items-end gap-2">
-              <div className="flex items-end justify-end gap-1.5 sm:gap-3">
+            <div className="flex min-w-0 flex-col items-end gap-2">
+              <div className="flex w-full items-end justify-end gap-1 sm:gap-3">
                 {sideBMcs.map((mc) => {
-                  const isActiveSpeaker =
-                    latestEvent?.mcId === mc.id ||
-                    (latestEvent?.side === 'B' && !latestEvent.mcId);
+                  const isActiveSpeaker = speaker?.id === mc.id;
                   const anim = getMcAnimForStage(
                     mc.id,
                     'B',
@@ -677,32 +690,32 @@ export function BattleStage({
                     latestEvent,
                     winnerFromResult,
                   );
-                  const showEmote = isActiveSpeaker && activeEmote;
                   const stm = Math.max(0, Math.min(100, Math.round(battle.stamina[mc.id] ?? 100)));
 
                   return (
-                    <div key={mc.id} className="relative flex flex-col items-center">
-                      {showEmote && activeEmote && (
-                        <div className="mb-1 rounded border border-crimson/50 bg-card/95 p-1 shadow-sm">
-                          <EmoteSprite kind={activeEmote} scale={2} />
+                    <div key={mc.id} className="relative flex min-w-0 max-w-28 flex-1 flex-col items-center">
+                      {isActiveSpeaker && latestEvent && (
+                        <div key={latestEvent.id} className="spitter-bubble" data-pulse={isBeatPulse && !reducedMotion}>
+                          <EmoteSprite kind={activeEmote ?? 'bars'} scale={1} />
+                          <span>{latestEvent.text}</span>
                         </div>
                       )}
                       <div
                         className={cn(
-                          'rounded-md border px-2 py-1 transition-all',
+                          'stage-rapper px-1',
                           isActiveSpeaker
-                            ? 'border-crimson/80 bg-crimson/15'
+                            ? 'stage-speaking'
                             : 'border-transparent',
                         )}
                       >
-                        <McSprite
+                        <McSprite shadow
                           appearance={mc.appearance}
                           anim={anim}
                           facing="left"
-                          scale={3}
+                          scale={sideBMcs.length > 1 ? 2 : 3}
                         />
                       </div>
-                      <div className="mt-1.5 w-24 sm:w-28 rounded border border-border bg-card/90 px-2 py-1">
+                      <div className="mt-1.5 w-full rounded border border-border bg-card px-1.5 py-1 sm:px-2">
                         <div className="truncate font-[family-name:var(--font-game)] text-xs font-semibold text-crimson text-right">
                           {mc.stageName}
                         </div>
@@ -740,8 +753,9 @@ export function BattleStage({
           )}
         >
           {latestEvent ? (
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="space-y-1 max-w-[75ch]">
+            <div className={cn("battle-speech flex items-start gap-3", speakerSide === 'B' && "flex-row-reverse text-right")}>
+              {speaker && <McPortrait appearance={speaker.appearance} facing={speakerSide === 'B' ? 'left' : 'right'} anim={latestEvent.kind === 'choke' ? 'choke' : latestEvent.kind === 'punchline' ? 'hype' : 'rap'} />}
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2 text-xs">
                   <span
                     className={cn(
@@ -804,14 +818,14 @@ export function BattleStage({
 
       {/* PHASE 1: Round Strategy Picker */}
       {showStrategyPanel && (
-        <div className="rounded-md border border-border bg-card p-4 space-y-3">
+        <div className="game-case space-y-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-[family-name:var(--font-pixel)] text-sm sm:text-base text-gold">
-                ROUND {battle.currentRound} STRATEGY
+              <h3 className="font-game text-xl font-bold text-foreground sm:text-2xl">
+                Pick a tactic · Round {battle.currentRound}
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Pick a tactic for {sideA.displayName}. Watch stamina and RPS counter matchups.
+              <p className="text-sm text-muted-foreground">
+                Keep an eye on {sideA.displayName}’s stamina.
               </p>
             </div>
             {(battle.phase === 'intro' || battle.phase === 'face_off') && (
@@ -826,7 +840,7 @@ export function BattleStage({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
             {TACTIC_LIST.map((tactic) => {
               const beatsNames = tactic.beats
                 .map((id) => TACTICS[id].name)
@@ -854,57 +868,57 @@ export function BattleStage({
                   type="button"
                   onClick={() => handleChooseTactic(tactic.id)}
                   className={cn(
-                    'group flex flex-col justify-between rounded-md border border-border bg-secondary/45 p-3 text-left transition-colors hover:border-gold hover:bg-secondary focus-visible:outline-2',
-                    fitsBeat && 'border-teal/50',
+                    'group flex min-w-0 flex-col justify-between rounded-md border border-border bg-secondary/45 p-2.5 text-left transition-colors hover:border-gold hover:bg-secondary focus-visible:outline-2 sm:p-3',
+                    fitsBeat && 'border-teal/70 bg-sidebar',
                   )}
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground group-hover:text-gold">
+                      <span className="font-game text-base font-semibold leading-none text-foreground group-hover:text-gold sm:text-lg">
                         {tactic.name}
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
                         {fitsBeat && (
-                          <span className="rounded border border-teal/50 bg-teal/15 px-1.5 py-0.5 text-[10px] font-medium text-teal">
-                            Beat Synergy
+                          <span className="rounded bg-teal px-1.5 py-0.5 text-xs font-semibold leading-tight text-cream">
+                            Beat fit
                           </span>
                         )}
                         {favoredBySide && (
-                          <span className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 text-[10px] font-medium text-gold">
+                          <span className="hidden rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 text-xs font-medium text-gold sm:inline">
                             Style Fit
                           </span>
                         )}
                         {!isKnown && (
-                          <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          <span className="hidden rounded border border-border bg-card px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
                             Freestyled
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <p className="text-xs text-muted-foreground leading-snug">
+                    <p className="hidden text-sm leading-snug text-muted-foreground sm:block">
                       {tactic.description}
                     </p>
                   </div>
 
-                  <div className="mt-3 space-y-1.5 border-t border-border/70 pt-2 text-[11px] tabular-nums">
-                    <div className="flex items-center justify-between text-foreground">
-                      <span>
+                  <div className="mt-2 space-y-1 border-t border-border/70 pt-1.5 text-xs tabular-nums sm:mt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 text-foreground">
+                      <span className="hidden sm:inline">
                         {STAT_LABELS[tactic.primaryStat]} +{' '}
                         {STAT_LABELS[tactic.secondaryStat]}
                       </span>
-                      <span className="text-muted-foreground">
-                        -{tactic.staminaCost} STM
+                      <span className="font-semibold text-muted-foreground">
+                        {tactic.staminaCost} stamina
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="hidden sm:flex">
                       <span className="text-teal">Beats: {beatsNames}</span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="hidden sm:flex">
                       <span className="text-crimson">Weak: {weakNames}</span>
                     </div>
-                    <div className="flex items-center justify-between pt-0.5">
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2">
+                      <span className="hidden items-center gap-1 text-muted-foreground sm:inline-flex">
                         <Flame className="h-3 w-3 text-gold" />
                         Hype +{tactic.hypeSwing.min}..{tactic.hypeSwing.max}
                       </span>
@@ -915,7 +929,7 @@ export function BattleStage({
                         )}
                       >
                         {highChokeWarning && <AlertTriangle className="h-3 w-3" />}
-                        +{tactic.chokeModifier}% Choke
+                        {highChokeWarning ? 'Choke risk' : `+${tactic.chokeModifier}% choke`}
                       </span>
                     </div>
                   </div>
@@ -923,12 +937,25 @@ export function BattleStage({
               );
             })}
           </div>
+          <details className="rounded border border-border bg-muted px-3 sm:hidden">
+            <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-teal">Tactic guide</summary>
+            <dl className="space-y-3 pb-3 text-sm">
+              {TACTIC_LIST.map((tactic) => (
+                <div key={tactic.id}>
+                  <dt className="font-game text-base font-semibold">{tactic.name}</dt>
+                  <dd>{tactic.description}</dd>
+                  <dd className="text-teal">Beats {tactic.beats.map((id) => TACTICS[id].name).join(', ')}.</dd>
+                  <dd className="text-crimson">Weak against {getWeakAgainst(tactic.id).map((id) => TACTICS[id].name).join(', ')}.</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </div>
       )}
 
       {/* PHASE 2: Live Verse Playback Controls */}
       {(battle.phase === 'round_playing' || battle.phase === 'between_rounds') && (
-        <div className="rounded-md border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="battle-playback-controls rounded-md border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
             <Swords className="h-4 w-4 text-gold" />
             <span>
@@ -941,6 +968,9 @@ export function BattleStage({
           <div className="flex flex-wrap items-center gap-2">
             {battle.phase === 'round_playing' && (
               <>
+                {!playbackPaused && latestEvent && ['bar','punchline','rebuttal','recover'].includes(latestEvent.kind) &&
+                  <CrowdCue key={latestEvent.id} rebuttal={latestEvent.kind === 'rebuttal' || latestEvent.side === 'B'}
+                    used={boostedEvent === latestEvent.id} onReact={() => setBoostedEvent(latestEvent.id)} />}
                 <button
                   type="button"
                   onClick={() => setPlaybackPaused((p) => !p)}
@@ -1104,7 +1134,7 @@ export function BattleStage({
           </span>
         </div>
 
-        <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+        <div ref={logRef} className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
           {revealedEvents.length === 0 ? (
             <div className="flex items-center gap-2 rounded border border-border/70 bg-secondary/30 px-3 py-3 text-xs text-muted-foreground">
               <Sparkles className="h-3.5 w-3.5 text-gold" />
@@ -1152,9 +1182,21 @@ export function BattleStage({
               );
             })
           )}
-          <div ref={logEndRef} />
         </div>
       </div>
     </section>
   );
+}
+
+function CrowdCue({ rebuttal, used, onReact }: {rebuttal: boolean; used: boolean; onReact: () => void}) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setOpen(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!open || used) return null;
+  return <button type="button" className="crowd-cue" onClick={() => {
+    audioEngine.playSfx(rebuttal ? 'airhorn' : 'crowd_pop');
+    onReact();
+  }}>{rebuttal ? 'DROP REBUTTAL!' : 'HYPE IT UP!'}</button>;
 }

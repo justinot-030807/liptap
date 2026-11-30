@@ -56,7 +56,7 @@ describe('Battle & Tournament UI integration', () => {
 
     // Now BattleStage is mounted in choose_tactic phase for Round 1
     expect(useGame.getState().state?.battles.live?.phase).toBe('choose_tactic');
-    expect(container.textContent).toContain('ROUND 1 STRATEGY');
+    expect(container.querySelector('h3')?.textContent).toContain('Pick a tactic · Round 1');
     expect(container.textContent).toContain('Wordplay Scheme');
 
     // Play all 3 rounds interactively via UI buttons
@@ -96,6 +96,8 @@ describe('Battle & Tournament UI integration', () => {
     // Verdict scorecard should now be visible with judge breakdown and YouTube upload
     expect(useGame.getState().state?.battles.history.length).toBe(1);
     expect(container.textContent).toContain('Official 3-Judge Scorecard');
+    const reveal = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Reveal all votes');
+    if (reveal) act(() => reveal.click());
     expect(container.textContent).toContain('Uploaded to YouTube');
   }, 15_000);
 
@@ -104,6 +106,23 @@ describe('Battle & Tournament UI integration', () => {
       root.render(<BattleStage />);
     });
     expect(container.textContent).toContain('No Active Battle on Stage');
+  });
+
+  it('keeps a tag team slot empty when an MC is deselected', () => {
+    act(() => {
+      expect(useGame.getState().actions.signMc('mc-pluma-verde').ok).toBe(true);
+      root.render(<BattleHub />);
+    });
+    const button = (text: string) => Array.from(container.querySelectorAll('button'))
+      .find((element) => element.textContent?.includes(text))!;
+
+    act(() => button('2v2 Dos Por Dos').click());
+    expect(button('Book & Enter Stage').disabled).toBe(false);
+    act(() => button('Lodi Kalabaw').click());
+    expect(button('Lodi Kalabaw').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Book & Enter Stage').disabled).toBe(true);
+    act(() => button('Lodi Kalabaw').click());
+    expect(button('Book & Enter Stage').disabled).toBe(false);
   });
 
   it('renders TournamentView, registers into Rookie Cypher Open, renders BracketTree, and shows Trophy Room', () => {

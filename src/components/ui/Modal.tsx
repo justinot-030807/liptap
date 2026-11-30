@@ -31,34 +31,42 @@ export function Modal({
   className,
 }: ModalProps) {
   const titleId = React.useId();
+  const descriptionId = React.useId();
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
 
   React.useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const previousFocus = document.activeElement;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    return () => {
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/80 p-0 sm:p-4 backdrop-blur-[2px]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 open:flex open:items-end open:justify-center sm:p-4 sm:open:items-center backdrop:bg-ink/80"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
       }}
-      role="dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       aria-modal="true"
       aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
     >
       <div
         className={cn(
-          'flex max-h-[90dvh] w-full flex-col rounded-t-md sm:rounded-md border border-border bg-popover text-popover-foreground shadow-xl',
+          'flex max-h-[90dvh] w-full flex-col rounded-t-lg border-2 border-gold/75 bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-[3px_4px_0_var(--frame)] sm:rounded-lg sm:pb-0',
           SIZE_CLASSES[size],
           className,
         )}
@@ -67,17 +75,17 @@ export function Modal({
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="font-[family-name:var(--font-pixel)] text-sm sm:text-base text-gold tracking-wide"
+              className="font-game text-xl font-bold leading-tight text-foreground"
             >
               {title}
             </h2>
-            {description && <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">{description}</p>}
+            {description && <p id={descriptionId} className="mt-0.5 text-xs sm:text-sm text-muted-foreground">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-secondary/70 text-muted-foreground transition-colors hover:border-gold/60 hover:text-foreground cursor-pointer"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-secondary/70 text-foreground transition-colors hover:bg-accent cursor-pointer sm:size-9"
           >
             <X className="h-4 w-4" />
           </button>
@@ -91,6 +99,6 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

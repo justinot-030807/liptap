@@ -30,6 +30,7 @@ export interface StationPanelProps {
   onStartBuild: (type: StationType) => void;
   onCancelPlacement: () => void;
   onStartMove: (stationId: string) => void;
+  onDrillStarted: () => void;
   onActionFeedback: (ok: boolean, message: string) => void;
 }
 
@@ -42,6 +43,7 @@ export function StationPanel({
   onStartBuild,
   onCancelPlacement,
   onStartMove,
+  onDrillStarted,
   onActionFeedback,
 }: StationPanelProps) {
   const actions = useGame((s) => s.actions);
@@ -334,10 +336,8 @@ export function StationPanel({
                             if (!selectedMc) return;
                             audioEngine.playSfx('click');
                             const res = actions.startTraining(selectedMc.id, drill.id, selectedStation.id);
-                            onActionFeedback(
-                              res.ok,
-                              res.ok ? `${selectedMc.stageName} started ${drill.name}!` : res.message,
-                            );
+                            if (res.ok) onDrillStarted();
+                            else onActionFeedback(false, res.message);
                           }}
                         >
                           {lockedByLevel ? <Lock /> : <Play />}
@@ -362,7 +362,7 @@ export function StationPanel({
                         ))}
                       </div>
 
-                      {selectedMc && (mcResting || lowEnergy || notEnoughCash) && !lockedByLevel && (
+                      {selectedMc && (mcBusy || mcResting || lowEnergy || notEnoughCash) && !lockedByLevel && (
                         <div className="flex items-center gap-1 text-[11px] text-warning">
                           <AlertCircle className="h-3 w-3 shrink-0" />
                           <span>

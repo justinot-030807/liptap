@@ -102,7 +102,7 @@ export function scheduleShowcase(
       `Kailangan ng ${venue.unlockFame} Label Fame para ma-book ang ${venue.name}.`,
     );
   }
-  if (state.finances.cash < venue.bookingCost) {
+  if (venue.bookingCost > 0 && state.finances.cash < venue.bookingCost) {
     return err(
       'insufficient_funds',
       `Kulang ang pondo para sa booking ng ${venue.name} (₱${venue.bookingCost.toLocaleString('en-PH')}).`,
@@ -184,29 +184,30 @@ export function startBattle(
     return err('invalid_input', 'Hindi tugma ang bilang ng MCs sa format.');
   }
 
-  if (!setup.tournamentInstanceId && venue.bookingCost > 0) {
-    if (state.finances.cash < venue.bookingCost) {
-      return err(
-        'insufficient_funds',
-        `Kulang ang pondo para sa booking ng ${venue.name}.`,
-      );
+  const stamina: Record<ID, number> = {};
+  const mcIds = [...setup.sides.A.mcIds, ...setup.sides.B.mcIds];
+  if (new Set(mcIds).size !== mcIds.length) {
+    return err('invalid_input', 'The same MC cannot appear twice in a battle.');
+  }
+  for (const side of [setup.sides.A, setup.sides.B]) {
+    for (const id of side.mcIds) {
+      const mc = state.mcs[id];
+      if (!mc || mc.status === 'retired') {
+        return err('not_found', `MC "${id}" is unavailable for this battle.`);
+      }
+      if (side.isPlayer && (mc.status !== 'signed' || mc.restWeeks > 0 || isMcInTraining(state, id))) {
+        return err('busy', `${mc.stageName} is unavailable. Finish their drill or let them recover first.`);
+      }
+      const ratio = mc.maxEnergy > 0 ? mc.energy / mc.maxEnergy : 1;
+      stamina[id] = Math.round(60 + ratio * 40);
     }
-    applyCash(
-      state,
-      'booking',
-      -venue.bookingCost,
-      `Venue booking: ${venue.name}`,
-    );
   }
 
-  const stamina: Record<ID, number> = {};
-  for (const id of [...setup.sides.A.mcIds, ...setup.sides.B.mcIds]) {
-    const mc = state.mcs[id];
-    if (!mc) {
-      return err('not_found', `Hindi mahanap ang MC ("${id}") sa battle.`);
+  if (!setup.tournamentInstanceId && venue.bookingCost > 0) {
+    if (state.finances.cash < venue.bookingCost) {
+      return err('insufficient_funds', `Kulang ang pondo para sa booking ng ${venue.name}.`);
     }
-    const ratio = mc.maxEnergy > 0 ? mc.energy / mc.maxEnergy : 1;
-    stamina[id] = Math.round(60 + ratio * 40);
+    applyCash(state, 'booking', -venue.bookingCost, `Venue booking: ${venue.name}`);
   }
 
   const avgAppeal = (ids: ID[]) =>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { OUTLINE_COLOR } from '@/assets/palettes';
+import { stationArt, useRoomImage } from './roomArt';
+import { OUTLINE_COLOR, blendHex } from '@/assets/palettes';
 import type { StationType } from '@/types/game';
 import type { StationSpriteProps } from '@/types/media';
 import {
@@ -105,8 +106,13 @@ function buildStationGrid(type: string, level: number, active: boolean, frame: n
     case 'cypher_corner': {
       // Sidewalk/street corner with speaker boombox + floor mat + street cone/milk crate
       // Painted street tile mat
-      fillRect(grid, 4, 18, 24, 10, '#2c2442');
-      drawHLine(grid, 5, 19, 22, '#3a3056');
+      fillRect(grid, 4, 18, 24, 10, '#315b51');
+      for (let y = 20; y < 28; y += 2) {
+        drawHLine(grid, 5, y, 22, '#477969');
+        setPx(grid, 4, y, '#d6b27a');
+        setPx(grid, 27, y, '#d6b27a');
+      }
+      drawHLine(grid, 5, 19, 22, '#e6b963');
       // Yellow/teal corner chalk circle
       drawHLine(grid, 10, 22, 12, '#f2b632');
       drawHLine(grid, 10, 25, 12, '#f2b632');
@@ -115,7 +121,9 @@ function buildStationGrid(type: string, level: number, active: boolean, frame: n
 
       // Milk crate + Speaker amp stack
       fillRect(grid, 6, 11, 9, 10, '#1f1930');
-      fillRect(grid, 7, 12, 7, 8, '#2c2442');
+      fillRect(grid, 7, 12, 7, 8, '#6d6653');
+      drawHLine(grid, 8, 12, 3, '#efd798');
+      setPx(grid, 13, 12, '#df9a55');
       // Woofer cone
       fillRect(grid, 8, 14, 5, 5, '#14101f');
       fillRect(grid, 9, 15, 3, 3, active && animStep === 1 ? '#f2b632' : '#5c5570');
@@ -248,7 +256,21 @@ function buildStationGrid(type: string, level: number, active: boolean, frame: n
     setPx(grid, 11 + i * 3, 29, accent);
   }
 
-  const outlined = applyOutline(grid, OUTLINE_COLOR);
+  const cabinet = createGrid(64, 64);
+  // Project the detailed front plane and its recessed timber/enamel casing.
+  for (let depth = 5; depth >= 0; depth--) {
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const color = grid[y]?.[x];
+        if (!color) continue;
+        const px = 1 + Math.floor(x * 1.65) + depth;
+        const py = 9 + Math.floor(y * 1.5 + x * 0.12) - depth;
+        const face = depth ? blendHex(color, depth === 5 ? '#ffe1a1' : '#644329', 0.38) : color;
+        fillRect(cabinet, px, py, 2, 2, face);
+      }
+    }
+  }
+  const outlined = applyOutline(cabinet, OUTLINE_COLOR);
   if (stationGridCache.size > 200) stationGridCache.clear();
   stationGridCache.set(key, outlined);
   return outlined;
@@ -267,6 +289,7 @@ export function StationSprite({
 }: StationSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const safeScale = Math.max(1, Math.round(scale));
+  const art = useRoomImage(stationArt(type));
   const width = STATION_W * safeScale;
   const height = STATION_H * safeScale;
   const [frame, setFrame] = useState(0);
@@ -291,15 +314,49 @@ export function StationSprite({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.imageSmoothingEnabled = false;
+    if (art) {
+      const factor = 64 / Math.max(art.width, art.height);
+      ctx.drawImage(art, (64 - art.width * factor) / 2, 64 - art.height * factor, art.width * factor, art.height * factor);
+      if (active) {
+        const light = frame % 2 ? '#ffcf76' : '#c98443';
+        switch (type) {
+          case 'writing_desk':
+            ctx.fillStyle = light; ctx.fillRect(23, 29, 4, 1); break;
+          case 'vocal_booth':
+            ctx.fillStyle = frame ? '#ff7161' : '#972c25'; ctx.fillRect(39, 13, 3, 2); break;
+          case 'cypher_corner':
+          case 'heavy_bag':
+            ctx.fillStyle = light;
+            ctx.fillRect(42, 8 + frame, 1, 4); ctx.fillRect(40, 11 + frame, 2, 2);
+            ctx.fillRect(43, 8 + frame, 2, 1); break;
+          case 'beat_station':
+          case 'video_lab':
+            ctx.fillStyle = frame ? '#bcdfb3' : '#6aa49a'; ctx.fillRect(30, 21, 5, 1); break;
+        }
+      }
+      if (level > 1) {
+        for (let i = 0; i < Math.min(4, level - 1); i++) {
+          const x = 24 + i * 5;
+          ctx.fillStyle = '#765127';
+          ctx.fillRect(x, 58, 3, 3);
+          ctx.fillStyle = '#ffcb60';
+          ctx.fillRect(x, 58, 3, 1);
+          ctx.fillRect(x + 1, 57, 1, 3);
+        }
+      }
+      return;
+    }
     const grid = buildStationGrid(type, level, active, frame);
-    paintGridToContext(ctx, grid, safeScale, `st|${type}|${level}|${active}|${frame}`, false);
-  }, [type, level, active, frame, safeScale]);
+    paintGridToContext(ctx, grid, 1, `st|${type}|${level}|${active}|${frame}`, false);
+  }, [type, level, active, frame, art]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={width}
-      height={height}
+      width={64}
+      height={64}
       aria-hidden="true"
       className={className ? `pixel block select-none ${className}` : 'pixel block select-none'}
       style={{ width, height, imageRendering: 'pixelated' }}

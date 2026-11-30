@@ -96,6 +96,7 @@ export function SettingsAudioModal({ open, onClose }: SettingsAudioModalProps) {
                 key={speed}
                 variant={settings.textSpeed === speed ? 'primary' : 'outline'}
                 size="xs"
+                aria-pressed={settings.textSpeed === speed}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   patchSettings({ textSpeed: speed });
@@ -110,7 +111,7 @@ export function SettingsAudioModal({ open, onClose }: SettingsAudioModalProps) {
         <div className="flex items-center justify-between border-t border-border/70 pt-3">
           <div>
             <div className="font-[family-name:var(--font-game)] text-sm">Autosave</div>
-            <div className="text-xs text-muted-foreground">Saves automatically each week cycle.</div>
+            <div className="text-xs text-muted-foreground">Saves your actions and checkpoints the calendar as weeks pass.</div>
           </div>
           <Button
             variant={settings.autosave ? 'teal' : 'outline'}

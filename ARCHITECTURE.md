@@ -72,7 +72,7 @@ Must export from `src/engine/store.ts` (and barrel `src/engine/index.ts`):
 
 ## 3. Design System & Styling Rules
 
-- **Theme**: Barangay court at night under sodium lamps — ink-plum background (`#14101f`), elevated plum cards (`#1f1930`), lamp-gold primary (`#f2b632`), crimson rivals/danger (`#e8384f`), jeepney-teal info/stat-ups (`#3cc4b8`), warm cream text (`#f6ecd8`).
+- **Theme**: Sunny barangay studio with cream panels, amber actions, jeepney-teal navigation, and warm wood floors. Use the semantic tokens and layout guidance in `DESIGN.md`.
 - **Fonts** (self-hosted offline via `@fontsource`, configured in `src/index.css`):
   - `--font-pixel`: `'Silkscreen'` (headings, HUD badges, popups)
   - `--font-game`: `'Pixelify Sans'` (stats, buttons, roster names)

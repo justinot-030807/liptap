@@ -1,7 +1,7 @@
 import { Crown, MapPin, Play, Swords } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, VENUES_BY_ID } from '@/data';
 import { cn } from '@/lib/utils';
-import { McSprite, TrophySprite } from '@/sprites';
+import { McPortrait, McSprite, TrophySprite } from '@/sprites';
 import type {
   BracketEntrant,
   BracketMatch,
@@ -22,6 +22,7 @@ export interface BracketTreeProps {
 }
 
 interface MatchCardProps {
+  mcs: Record<ID, MC>;
   match: BracketMatch;
   entrantMap: Map<ID, BracketEntrant>;
   isNextPlayerMatch: boolean;
@@ -31,6 +32,7 @@ interface MatchCardProps {
 }
 
 function MatchNodeCard({
+  mcs,
   match,
   entrantMap,
   isNextPlayerMatch,
@@ -67,6 +69,7 @@ function MatchNodeCard({
           <span className="w-5 shrink-0 font-[family-name:var(--font-game)] text-[10px] text-muted-foreground tabular-nums">
             {entrant ? `#${entrant.seed}` : '—'}
           </span>
+          {entrant?.mcIds.map(id => mcs[id] && <McPortrait key={id} appearance={mcs[id]!.appearance} scale={0.5} />)}
           <span className="truncate font-[family-name:var(--font-game)]">
             {entrant ? entrant.displayName : isByeSlot ? 'BYE' : 'TBD'}
           </span>
@@ -253,7 +256,7 @@ export function BracketTree({
                                 className="absolute left-0 top-1/2 h-px w-4 bg-border"
                               />
                             )}
-                            <MatchNodeCard
+                            <MatchNodeCard mcs={mcs}
                               match={topMatch}
                               entrantMap={entrantMap}
                               isNextPlayerMatch={topMatch.id === nextPlayerMatchId}
@@ -294,7 +297,7 @@ export function BracketTree({
                                   className="absolute left-0 top-1/2 h-px w-4 bg-border"
                                 />
                               )}
-                              <MatchNodeCard
+                              <MatchNodeCard mcs={mcs}
                                 match={bottomMatch}
                                 entrantMap={entrantMap}
                                 isNextPlayerMatch={
@@ -338,7 +341,7 @@ export function BracketTree({
                             className="absolute left-0 top-1/2 h-px w-4 bg-border"
                           />
                         )}
-                        <MatchNodeCard
+                        <MatchNodeCard mcs={mcs}
                           match={match}
                           entrantMap={entrantMap}
                           isNextPlayerMatch={match.id === nextPlayerMatchId}
@@ -418,7 +421,7 @@ export function BracketTree({
                       championEntrant.isPlayer ? 'text-teal' : 'text-gold',
                     )}
                   >
-                    {championEntrant.displayName}
+                    <span className="champion-banner">{championEntrant.displayName}</span>
                   </div>
                   <div className="text-[11px] text-muted-foreground">
                     #{championEntrant.seed} Seed • Year {instance.year}

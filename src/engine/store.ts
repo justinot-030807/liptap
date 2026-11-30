@@ -63,6 +63,7 @@ export const useGame = create<GameStore>()((set, get) => {
     const feed: GameFeedEvent[] = [];
     const result = fn(draft, feed);
     if (result.ok) {
+      if (draft.settings.autosave) saveToSlot(draft, 'auto');
       set((s) => {
         const combined = [...s.feed, ...feed];
         return {
@@ -85,6 +86,12 @@ export const useGame = create<GameStore>()((set, get) => {
     const draft = cloneState(current);
     const feed: GameFeedEvent[] = [];
     fn(draft, feed);
+    if (draft.settings.autosave && (
+      draft.battles.live?.phase !== current.battles.live?.phase ||
+      feed.some((event) => event.type === 'training_done')
+    )) {
+      saveToSlot(draft, 'auto');
+    }
     set((s) => {
       const combined = [...s.feed, ...feed];
       return {

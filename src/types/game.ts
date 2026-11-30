@@ -1173,6 +1173,8 @@ export type SaveMigrations = Record<number, SaveMigration>;
 
 /** Options for starting a new career. */
 export interface NewGameOptions {
+  /** Start with the calendar paused while a player sets up their first session. */
+  startPaused?: boolean;
   managerName: string;
   labelName: string;
   /** Template id from mcPool for the first signed MC. */

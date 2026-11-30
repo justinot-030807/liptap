@@ -1,3 +1,4 @@
+import { VENUE_ART } from '@/assets/artManifest';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -25,7 +26,8 @@ import {
 } from '@/engine';
 import { audioEngine } from '@/audio';
 import { cn, formatPeso, formatViews } from '@/lib/utils';
-import { McSprite } from '@/sprites';
+import { McSprite, VenueBackdrop } from '@/sprites';
+import { Button } from '@/components/ui';
 import {
   CORE_STAT_KEYS,
   type Archetype,
@@ -76,12 +78,13 @@ export function BattleHub({
   const actions = useGame((s) => s.actions);
 
   const [format, setFormat] = useState<BattleFormat>('1v1');
-  const [selectedSideA, setSelectedSideA] = useState<ID[]>([]);
-  const [selectedSideB, setSelectedSideB] = useState<ID[]>([]);
+  const [selectedSideA, setSelectedSideA] = useState<ID[] | null>(null);
+  const [selectedSideB, setSelectedSideB] = useState<ID[] | null>(null);
   const [selectedVenueId, setSelectedVenueId] = useState<ID>(
     VENUES[0]?.id ?? 'venue-barangay-court',
   );
   const [oppFilter, setOppFilter] = useState<'all' | 'rival' | 'free_agent'>('all');
+  const [opponentLimit, setOpponentLimit] = useState(4);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inspectResult, setInspectResult] = useState<BattleResult | null>(null);
   const [justFinishedResult, setJustFinishedResult] =
@@ -111,9 +114,9 @@ export function BattleHub({
     if (!state) return [];
     return Object.values(state.mcs)
       .filter((m) => m.status === 'rival' || m.status === 'free_agent')
-      .filter((m) => oppFilter === 'all' || m.status === oppFilter)
       .sort((a, b) => getMcOverall(a, state) - getMcOverall(b, state));
-  }, [state, oppFilter]);
+  }, [state]);
+  const visibleOpponents = opponents.filter((m) => oppFilter === 'all' || m.status === oppFilter);
 
   const readyTournamentMatches = useMemo(() => {
     if (!state) return [];
@@ -139,7 +142,7 @@ export function BattleHub({
   }
 
   // Show just-finished battle verdict cleanly if `finishBattle()` cleared `battles.live`
-  if (justFinishedResult) {
+  if (justFinishedResult && state.battles.results[justFinishedResult.id]) {
     return (
       <div className={cn('space-y-4', className)}>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gold/50 bg-card px-4 py-3">
@@ -161,25 +164,12 @@ export function BattleHub({
 
   const requiredCount = format === '2v2' ? 2 : 1;
 
-  // Resolve valid selections with sensible defaults
-  const activeSideA = selectedSideA.filter((id) =>
-    healthyRosterMcs.some((m) => m.id === id),
-  );
   const resolvedSideA =
-    activeSideA.length === requiredCount
-      ? activeSideA
-      : healthyRosterMcs.slice(0, requiredCount).map((m) => m.id);
-
-  const allOppIds = new Set(
-    Object.values(state.mcs)
-      .filter((m) => m.status === 'rival' || m.status === 'free_agent')
-      .map((m) => m.id),
-  );
-  const activeSideB = selectedSideB.filter((id) => allOppIds.has(id));
+    selectedSideA?.filter((id) => healthyRosterMcs.some((mc) => mc.id === id))
+    ?? healthyRosterMcs.slice(0, requiredCount).map((mc) => mc.id);
   const resolvedSideB =
-    activeSideB.length === requiredCount
-      ? activeSideB
-      : opponents.slice(0, requiredCount).map((m) => m.id);
+    selectedSideB?.filter((id) => opponents.some((mc) => mc.id === id))
+    ?? opponents.slice(0, requiredCount).map((mc) => mc.id);
 
   const sideAMcs = resolvedSideA
     .map((id) => getMcById(state, id))
@@ -215,12 +205,9 @@ export function BattleHub({
       setSelectedSideA([id]);
       return;
     }
-    setSelectedSideA((prev) => {
-      const base = prev.length > 0 ? prev : resolvedSideA;
-      if (base.includes(id)) return base.filter((x) => x !== id);
-      if (base.length >= 2) return [base[1]!, id];
-      return [...base, id];
-    });
+    setSelectedSideA(resolvedSideA.includes(id)
+      ? resolvedSideA.filter((mcId) => mcId !== id)
+      : [...resolvedSideA.slice(-1), id]);
   };
 
   const toggleSideB = (id: ID) => {
@@ -229,24 +216,17 @@ export function BattleHub({
       setSelectedSideB([id]);
       return;
     }
-    setSelectedSideB((prev) => {
-      const base = prev.length > 0 ? prev : resolvedSideB;
-      if (base.includes(id)) return base.filter((x) => x !== id);
-      if (base.length >= 2) return [base[1]!, id];
-      return [...base, id];
-    });
+    setSelectedSideB(resolvedSideB.includes(id)
+      ? resolvedSideB.filter((mcId) => mcId !== id)
+      : [...resolvedSideB.slice(-1), id]);
   };
 
   const handleFormatChange = (nextFormat: BattleFormat) => {
+    if (nextFormat === format) return;
     setErrorMsg(null);
     setFormat(nextFormat);
-    if (nextFormat === '1v1') {
-      setSelectedSideA((prev) => prev.slice(0, 1));
-      setSelectedSideB((prev) => prev.slice(0, 1));
-    } else {
-      setSelectedSideA(healthyRosterMcs.slice(0, 2).map((m) => m.id));
-      setSelectedSideB(opponents.slice(0, 2).map((m) => m.id));
-    }
+    setSelectedSideA(null);
+    setSelectedSideB(null);
   };
 
   const handleBookAndEnter = () => {
@@ -285,6 +265,7 @@ export function BattleHub({
       setErrorMsg(startRes.message);
       return;
     }
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
     audioEngine.playSfx('round_bell');
   };
 
@@ -308,7 +289,16 @@ export function BattleHub({
     resolvedSideA.length === requiredCount &&
     resolvedSideB.length === requiredCount &&
     isVenueUnlocked(selectedVenue.unlockFame) &&
-    state.finances.cash >= selectedVenue.bookingCost;
+    (selectedVenue.bookingCost === 0 || state.finances.cash >= selectedVenue.bookingCost);
+  const bookingHint = resolvedSideA.length < requiredCount
+    ? `Choose ${requiredCount === 1 ? 'an available MC' : 'two available MCs'}. Finish any active drills or let resting MCs recover.`
+    : resolvedSideB.length < requiredCount
+      ? `Choose ${requiredCount === 1 ? 'an opponent' : 'two opponents'}.`
+      : !isVenueUnlocked(selectedVenue.unlockFame)
+        ? `Reach ${selectedVenue.unlockFame} Fame to book this venue.`
+        : selectedVenue.bookingCost > 0 && state.finances.cash < selectedVenue.bookingCost
+          ? `You need ${formatPeso(selectedVenue.bookingCost)} to book this venue.`
+          : null;
 
   const historyResults = state.battles.history
     .map((id) => state.battles.results[id])
@@ -395,25 +385,23 @@ export function BattleHub({
       {/* Showcase Matchmaker */}
       <section
         aria-label="Showcase Matchmaking"
-        className="rounded-md border border-border bg-card p-4 sm:p-5 space-y-5"
+        className="game-case space-y-4 p-3 sm:space-y-5 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <div>
-            <h2 className="font-[family-name:var(--font-pixel)] text-lg text-gold">
+            <h1 className="game-page-title">
               SHOWCASE MATCHMAKER
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Book exhibition battles to build clout, earn ₱ purses, and drop viral YouTube uploads.
-            </p>
+            </h1>
           </div>
 
           {/* 1v1 / 2v2 Format Toggle */}
           <div className="inline-flex rounded-md border border-border bg-secondary p-1 gap-1">
             <button
               type="button"
+              aria-pressed={format === '1v1'}
               onClick={() => handleFormatChange('1v1')}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors',
+                'inline-flex min-h-11 items-center gap-1.5 rounded px-3 py-1.5 font-game text-sm font-semibold transition-colors',
                 format === '1v1'
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground',
@@ -424,6 +412,7 @@ export function BattleHub({
             </button>
             <button
               type="button"
+              aria-pressed={format === '2v2'}
               onClick={() => handleFormatChange('2v2')}
               disabled={healthyRosterMcs.length < 2}
               title={
@@ -432,7 +421,7 @@ export function BattleHub({
                   : '2v2 Dos Por Dos tag battle'
               }
               className={cn(
-                'inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed',
+                'inline-flex min-h-11 items-center gap-1.5 rounded px-3 py-1.5 font-game text-sm font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed',
                 format === '2v2'
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground',
@@ -453,6 +442,31 @@ export function BattleHub({
             <span>{errorMsg}</span>
           </div>
         )}
+
+        <div className="grid overflow-hidden rounded-md border border-border bg-background md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="relative isolate flex min-h-32 flex-col justify-end overflow-hidden p-3 sm:min-h-36 sm:p-4">
+            <div className="absolute inset-0 -z-10" aria-hidden="true">
+              <VenueBackdrop backdrop={selectedVenue.backdrop} className="h-full w-full" />
+              <div className="absolute inset-0 bg-ink/65" />
+            </div>
+            <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-cream"><MapPin className="h-4 w-4" />{selectedVenue.name}</p>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 font-game text-xl font-bold">
+              <span className="match-name bg-teal text-cream">{sideAMcs.map((mc) => mc.stageName).join(' & ') || 'Pick your MC'}</span>
+              <span className="font-pixel text-xs text-cream">VS</span>
+              <span className="match-name bg-crimson text-cream">{sideBMcs.map((mc) => mc.stageName).join(' & ') || 'Pick an opponent'}</span>
+            </div>
+          </div>
+          <div className="flex flex-col justify-center gap-2 border-t border-border p-3 md:max-w-72 md:border-l md:border-t-0 md:p-4">
+            <p className="text-sm text-muted-foreground">
+              {selectedVenue.bookingCost ? `${formatPeso(selectedVenue.bookingCost)} booking` : 'Free booking'}
+              {' · '}{formatPeso(selectedVenue.basePurse)} win purse
+            </p>
+            <Button onClick={handleBookAndEnter} disabled={!canBook} aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}>
+              <Swords />Book &amp; Enter Stage
+            </Button>
+            {bookingHint && <p id="showcase-booking-hint" className="text-sm text-warning">{bookingHint}</p>}
+          </div>
+        </div>
 
         {/* Side A & Side B Pickers */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -481,13 +495,14 @@ export function BattleHub({
                   const ovr = getMcOverall(mc, state);
                   const lowEnergy = mc.energy < 30;
                   return (
+                    <div key={mc.id} className="relative">
                     <button
-                      key={mc.id}
                       type="button"
+                      aria-pressed={selected}
                       disabled={unavailable}
                       onClick={() => toggleSideA(mc.id)}
                       className={cn(
-                        'flex items-center gap-3 rounded-md border p-2.5 text-left transition-colors focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed',
+                        'flex h-full w-full items-center gap-3 rounded-md border p-2.5 text-left transition-colors focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed',
                         selected
                           ? 'border-teal bg-teal/15'
                           : 'border-border bg-secondary/40 hover:border-teal/50',
@@ -529,20 +544,15 @@ export function BattleHub({
                                 ? 'In Training'
                                 : `NRG ${Math.round(mc.energy)}/${mc.maxEnergy}`}
                           </span>
-                          {onSelectMc && (
-                            <span
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectMc(mc.id);
-                              }}
-                              className="text-teal underline hover:opacity-80"
-                            >
-                              Dossier
-                            </span>
-                          )}
                         </div>
                       </div>
                     </button>
+                    {onSelectMc && (
+                      <button type="button" className="absolute bottom-1 right-1 rounded px-2 py-1 text-xs text-teal underline underline-offset-2" aria-label={`Open dossier for ${mc.stageName}`} onClick={() => onSelectMc(mc.id)}>
+                        Dossier
+                      </button>
+                    )}
+                    </div>
                   );
                 })}
               </div>
@@ -560,9 +570,13 @@ export function BattleHub({
                   <button
                     key={tab}
                     type="button"
-                    onClick={() => setOppFilter(tab)}
+                    aria-pressed={oppFilter === tab}
+                    onClick={() => {
+                      setOppFilter(tab);
+                      setOpponentLimit(4);
+                    }}
                     className={cn(
-                      'rounded px-2 py-0.5 font-[family-name:var(--font-game)] capitalize',
+                      'min-h-11 rounded px-2 font-game text-sm capitalize md:min-h-8',
                       oppFilter === tab
                         ? 'bg-card text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
@@ -574,13 +588,13 @@ export function BattleHub({
               </div>
             </div>
 
-            {opponents.length === 0 ? (
+            {visibleOpponents.length === 0 ? (
               <div className="rounded-md border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
                 No opponents match this filter.
               </div>
             ) : (
-              <div className="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                {opponents.map((mc) => {
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {visibleOpponents.slice(0, opponentLimit).map((mc) => {
                   const selected = resolvedSideB.includes(mc.id);
                   const ovr = getMcOverall(mc, state);
                   const diff = getDifficultyBadge(avgAOvr, ovr);
@@ -588,6 +602,7 @@ export function BattleHub({
                     <button
                       key={mc.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => toggleSideB(mc.id)}
                       className={cn(
                         'flex items-center gap-3 rounded-md border p-2.5 text-left transition-colors focus-visible:outline-2',
@@ -632,6 +647,15 @@ export function BattleHub({
                     </button>
                   );
                 })}
+                {visibleOpponents.length > opponentLimit && (
+                  <Button
+                    variant="outline"
+                    className="sm:col-span-2"
+                    onClick={() => setOpponentLimit((limit) => limit + 4)}
+                  >
+                    Show more opponents
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -652,11 +676,12 @@ export function BattleHub({
             {VENUES.map((venue) => {
               const unlocked = isVenueUnlocked(venue.unlockFame);
               const selected = selectedVenue.id === venue.id;
-              const affordable = state.finances.cash >= venue.bookingCost;
+              const affordable = venue.bookingCost === 0 || state.finances.cash >= venue.bookingCost;
               return (
                 <button
                   key={venue.id}
                   type="button"
+                  aria-pressed={selected}
                   disabled={!unlocked}
                   onClick={() => {
                     setErrorMsg(null);
@@ -669,6 +694,7 @@ export function BattleHub({
                       : 'border-border bg-secondary/40 hover:border-gold/50',
                   )}
                 >
+                  <img className="venue-preview pixel" src={VENUE_ART[venue.backdrop]} alt="" loading="lazy" />
                   <div className="space-y-1">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
@@ -770,15 +796,6 @@ export function BattleHub({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={!canBook}
-              onClick={handleBookAndEnter}
-              className="inline-flex items-center gap-2 rounded border border-gold/60 bg-primary px-5 py-2.5 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Swords className="h-4 w-4" />
-              Book &amp; Enter Stage
-            </button>
           </div>
 
           {sideAMcs.length > 0 && sideBMcs.length > 0 && (

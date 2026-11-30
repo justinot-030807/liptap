@@ -15,7 +15,7 @@ import { getEffectiveStats, getMcOverall, useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { GEAR_BY_ID, TRAITS } from '@/data';
 import { formatPeso, formatViews } from '@/lib/utils';
-import { McSprite } from '@/sprites';
+import { McPortrait } from '@/sprites';
 import {
   CORE_STAT_KEYS,
   type GameState,
@@ -74,10 +74,10 @@ export function McDossier({
         {/* Top Hero Strip */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-md border border-border bg-background/80">
-            <McSprite
+            <McPortrait
               appearance={mc.appearance}
-              anim={isTraining ? 'train' : mc.restWeeks > 0 ? 'idle' : 'hype'}
-              scale={3}
+              anim={isTraining ? 'rap' : mc.restWeeks > 0 ? 'idle' : 'hype'}
+              scale={2}
             />
           </div>
 

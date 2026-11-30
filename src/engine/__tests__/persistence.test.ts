@@ -100,4 +100,20 @@ describe('save, load, delete, export & import persistence', () => {
       }).ok,
     ).toBe(false);
   });
+
+  it('rejects a save missing a collection the studio needs to render', () => {
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Court Records',
+      starterMcId: 'mc-kid-bagyo',
+      difficulty: 'standard',
+    });
+    const file = actions.exportSave();
+    const malformed = {
+      ...file,
+      state: { ...file.state, training: { ...file.state.training, active: null } },
+    };
+    expect(actions.importSave(malformed).ok).toBe(false);
+  });
 });

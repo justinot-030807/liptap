@@ -1,21 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Calendar,
   Check,
-  Coins,
   Crown,
   GitBranch,
   Lock,
   Swords,
   Trophy,
   Users,
-  X,
 } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, TOURNAMENTS, TOURNAMENTS_BY_ID } from '@/data';
 import {
   getEligibleTournaments,
+  getEffectiveHidden,
   getMcById,
   getMcOverall,
   getNextPlayerMatch,
@@ -33,6 +32,7 @@ import type {
   TournamentTier,
 } from '@/types/game';
 import { ScorecardModal } from '@/components/battle';
+import { Button, Modal } from '@/components/ui';
 import { BracketTree } from './BracketTree';
 
 export interface TournamentViewProps {
@@ -88,18 +88,6 @@ export function TournamentView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inspectResult, setInspectResult] = useState<BattleResult | null>(null);
 
-  useEffect(() => {
-    if (!registerModalDef) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setRegisterModalDef(null);
-        setPickedMcIds([]);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [registerModalDef]);
-
   const instancesList = useMemo(() => {
     if (!state) return [];
     return Object.values(state.tournaments.instances).sort((a, b) => {
@@ -136,10 +124,16 @@ export function TournamentView({
     setErrorMsg(null);
     const healthyMcs = rosterMcs
       .filter((mc) => mc.restWeeks === 0)
-      .sort((a, b) => b.hidden.clout - a.hidden.clout);
+      .sort((a, b) => getEffectiveHidden(b, state).clout - getEffectiveHidden(a, state).clout);
     const needed = def.format === '2v2' ? 2 : 1;
     setPickedMcIds(healthyMcs.slice(0, needed).map((m) => m.id));
     setRegisterModalDef(def);
+  };
+
+  const closeRegistration = () => {
+    setRegisterModalDef(null);
+    setPickedMcIds([]);
+    setErrorMsg(null);
   };
 
   const toggleRegisterMc = (mcId: ID, format: TournamentDef['format']) => {
@@ -177,8 +171,7 @@ export function TournamentView({
 
     audioEngine.playSfx('cash');
     setSelectedInstanceId(res.value);
-    setRegisterModalDef(null);
-    setPickedMcIds([]);
+    closeRegistration();
     setSubTab('bracket');
   };
 
@@ -230,20 +223,21 @@ export function TournamentView({
       {/* Header & Sub-Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
         <div>
-          <h2 className="font-[family-name:var(--font-pixel)] text-lg text-gold">
+          <h2 className="game-page-title">
             TOURNAMENTS &amp; BRACKETS
           </h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Compete in seasonal FlipTop brackets from Barangay Cyphers up to Araneta Coliseum.
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-border bg-secondary p-1 gap-1">
+        <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-secondary p-1" role="group" aria-label="League sections">
           <button
             type="button"
             onClick={() => setSubTab('leagues')}
+            aria-pressed={subTab === 'leagues'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors',
+              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
               subTab === 'leagues'
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:text-foreground',
@@ -255,8 +249,9 @@ export function TournamentView({
           <button
             type="button"
             onClick={() => setSubTab('bracket')}
+            aria-pressed={subTab === 'bracket'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors',
+              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
               subTab === 'bracket'
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:text-foreground',
@@ -271,15 +266,16 @@ export function TournamentView({
           <button
             type="button"
             onClick={() => setSubTab('trophies')}
+            aria-pressed={subTab === 'trophies'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold transition-colors',
+              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
               subTab === 'trophies'
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
             <Trophy className="h-3.5 w-3.5" />
-            Trophy Room ({state.tournaments.trophies.length})
+            Trophies
           </button>
         </div>
       </div>
@@ -757,42 +753,26 @@ export function TournamentView({
 
       {/* Tournament Registration Modal */}
       {registerModalDef && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-3 sm:p-6 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Register for ${registerModalDef.name}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setRegisterModalDef(null);
-              setPickedMcIds([]);
-            }
-          }}
-        >
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-md border border-border bg-card p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h3 className="font-[family-name:var(--font-pixel)] text-base text-gold">
-                  ENTER {registerModalDef.name.toUpperCase()}
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-                  Select {registerModalDef.format === '2v2' ? '2 MCs' : '1 MC'} with{' '}
-                  {registerModalDef.minClout}+ Clout • Entry Fee:{' '}
-                  {formatPeso(registerModalDef.entryFee)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setRegisterModalDef(null);
-                  setPickedMcIds([]);
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent"
-                aria-label="Close registration modal"
+        <Modal
+          open
+          title={`Enter ${registerModalDef.name}`}
+          description={`Pick ${registerModalDef.format === '2v2' ? 'two MCs' : 'one MC'}. Required average clout ${registerModalDef.minClout} · Entry ${formatPeso(registerModalDef.entryFee)}`}
+          size="lg"
+          onClose={closeRegistration}
+          footer={
+            <>
+              <Button variant="outline" onClick={closeRegistration}>Cancel</Button>
+              <Button
+                disabled={pickedMcIds.length !== (registerModalDef.format === '2v2' ? 2 : 1) || state.finances.cash < registerModalDef.entryFee}
+                onClick={handleConfirmRegister}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+                Confirm Entry
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            {errorMsg && <p role="alert" className="rounded border border-crimson/60 bg-crimson/10 p-3 text-sm">{errorMsg}</p>}
 
             {rosterMcs.length === 0 ? (
               <div className="rounded border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
@@ -808,6 +788,7 @@ export function TournamentView({
                     <button
                       key={mc.id}
                       type="button"
+                      aria-pressed={picked}
                       disabled={!healthy}
                       onClick={() =>
                         toggleRegisterMc(mc.id, registerModalDef.format)
@@ -832,7 +813,7 @@ export function TournamentView({
                           {picked && <Check className="h-4 w-4 text-teal" />}
                         </div>
                         <div className="text-[11px] text-muted-foreground tabular-nums">
-                          OVR {getMcOverall(mc, state)} • Base Clout {mc.hidden.clout}
+                          OVR {getMcOverall(mc, state)} · Clout {getEffectiveHidden(mc, state).clout}
                         </div>
                         {!healthy && (
                           <div className="text-[11px] text-warning">
@@ -846,39 +827,8 @@ export function TournamentView({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                <Coins className="h-3.5 w-3.5 text-gold" />
-                Entry Fee: {formatPeso(registerModalDef.entryFee)}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegisterModalDef(null);
-                    setPickedMcIds([]);
-                  }}
-                  className="rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    pickedMcIds.length !==
-                      (registerModalDef.format === '2v2' ? 2 : 1) ||
-                    state.finances.cash < registerModalDef.entryFee
-                  }
-                  onClick={handleConfirmRegister}
-                  className="rounded border border-gold/60 bg-primary px-4 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  Confirm Entry
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       <ScorecardModal

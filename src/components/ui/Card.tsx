@@ -1,14 +1,16 @@
 import * as React from 'react';
+import { uiBorderImageStyle } from '@/assets/artManifest';
 import { cn } from '@/lib/utils';
 
 export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+  ({ className, style, ...props }, ref) => (
     <div
       ref={ref}
       className={cn(
-        'rounded-md border border-border bg-card text-card-foreground shadow-sm',
+        'paper-frame bg-card text-card-foreground',
         className,
       )}
+      style={{ ...uiBorderImageStyle('panelCream', 1), ...style }}
       {...props}
     />
   ),

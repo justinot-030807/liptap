@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
-import { Move, Plus, Sparkles } from 'lucide-react';
-import { getMcById } from '@/engine';
+import { DossierNavigation } from '@/components/hud/DossierNavigation';
+import { useContext, useEffect, useRef, useMemo, useState } from 'react';
+import { Move, Plus, Sparkles, Mic } from 'lucide-react';
+import { uiBorderImageStyle } from '@/assets/artManifest';
+import { useGame, getMcById } from '@/engine';
 import { DRILLS_BY_ID, STATION_DEFS, STUDIO_TIERS } from '@/data';
 import { createRng } from '@/lib/rng';
 import { EmoteSprite, McSprite, StationSprite } from '@/sprites';
 import type { EmoteKind } from '@/types/media';
-import type { GameState, GridPoint, StationType, StudioStation } from '@/types/game';
+import type { Appearance, Mood, GameState, GridPoint, StationType, StudioStation } from '@/types/game';
 import { Badge, Progress } from '@/components/ui';
 import { canPlaceAt } from './studioGrid';
 
@@ -18,6 +20,40 @@ const STATION_EMOTES: Record<StationType, EmoteKind> = {
   beat_station: 'music',
 };
 
+const MOOD_LINE: Record<Mood,string> = {
+  fired_up: 'Game na game!', confident: 'Kaya ko ’to!', steady: 'Tamang ensayo.',
+  tired: 'Pahinga muna.', tilted: 'Bawi tayo!', slump: 'Hanap ng ritmo…',
+};
+
+function useTrainingPopups() {
+  const [popups, setPopups] = useState<{ id: string; station: string; text: string }[]>([]);
+  useEffect(() => {
+    const timers = new Set<number>();
+    const unsubscribe = useGame.subscribe((next, previous) => {
+      const fresh = next.feed.filter(event => !previous.feed.includes(event));
+      for (const event of fresh) {
+        if (event.type !== 'training_done') continue;
+        const result = event.result;
+        const session = previous.state?.training.active.find(s => s.id === result.sessionId);
+        if (!session) continue;
+        const words = Object.entries(result.gains).filter(([, gain]) => gain > 0)
+          .map(([stat, gain]) => '+' + gain + ' ' + stat.toUpperCase() + '!');
+        if (result.great) words.unshift('GREAT!');
+        if (fresh.some(e => e.type === 'combo' && e.mcId === result.mcId)) words.unshift('COMBO!');
+        if (fresh.some(e => e.type === 'level_up' && e.mcId === result.mcId)) words.push('LEVEL UP!');
+        setPopups(p => [...p, {id: session.id, station: session.stationId, text: words.join(' · ')}]);
+        const timer = window.setTimeout(() => {
+          setPopups(p => p.filter(item => item.id !== session.id));
+          timers.delete(timer);
+        }, 2400);
+        timers.add(timer);
+      }
+    });
+    return () => { unsubscribe(); timers.forEach(clearTimeout); };
+  }, []);
+  return popups;
+}
+
 export interface StudioFloorProps {
   state: GameState;
   selectedStationId: string | null;
@@ -25,6 +61,7 @@ export interface StudioFloorProps {
   movingStationId: string | null;
   onSelectStation: (stationId: string) => void;
   onClickEmptyTile: (pos: GridPoint) => void;
+  onCancelPlacement: () => void;
 }
 
 export function StudioFloor({
@@ -34,7 +71,12 @@ export function StudioFloor({
   movingStationId,
   onSelectStation,
   onClickEmptyTile,
+  onCancelPlacement,
 }: StudioFloorProps) {
+  const popups = useTrainingPopups();
+  const peakViews = Object.values(state.videos).reduce((max, v) => Math.max(max, v.views), 0);
+  const [talkingTo, setTalkingTo] = useState<string | null>(null);
+  const dossier = useContext(DossierNavigation);
   const [hoverTile, setHoverTile] = useState<GridPoint | null>(null);
 
   const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
@@ -83,94 +125,74 @@ export function StudioFloor({
     [state.training.active],
   );
 
-  // Idle signed MCs stroll deterministically across free tiles in the room.
-  const idleWanderers = useMemo(() => {
-    const openTiles: GridPoint[] = [];
+  const occupancyKey = Array.from(occupiedCells.keys()).sort().join('|');
+  const openTiles = useMemo(() => {
+    const occupied = new Set(occupancyKey.split('|'));
+    const tiles: GridPoint[] = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        if (!occupiedCells.has(`${x},${y}`)) openTiles.push({ x, y });
+        if (!occupied.has(x + ',' + y)) tiles.push({ x, y });
       }
     }
-    if (openTiles.length === 0) return [];
-
-    const stepBucket = Math.floor(state.clock.totalTicks / 4);
-    const taken = new Set<string>();
-    const list: { mcId: string; pos: GridPoint; walking: boolean; facing: 'left' | 'right' }[] = [];
-
-    for (const mcId of state.rosterOrder) {
-      if (activeMcIds.has(mcId)) continue;
-      const mc = getMcById(state, mcId);
-      if (!mc) continue;
-
-      const rng = createRng((mc.appearance.seed * 7919 + stepBucket * 101) >>> 0);
-      const startIdx = rng.int(0, openTiles.length - 1);
-      let chosen: GridPoint | null = null;
-      for (let offset = 0; offset < openTiles.length; offset++) {
-        const candidate = openTiles[(startIdx + offset) % openTiles.length]!;
-        const key = `${candidate.x},${candidate.y}`;
-        if (!taken.has(key)) {
-          taken.add(key);
-          chosen = candidate;
-          break;
-        }
-      }
-      if (chosen) {
-        list.push({
-          mcId,
-          pos: chosen,
-          walking: !state.clock.paused && mc.restWeeks === 0 && rng.chance(0.6),
-          facing: rng.chance(0.5) ? 'left' : 'right',
-        });
-      }
-    }
-    return list;
-  }, [h, w, occupiedCells, state, activeMcIds]);
+    return tiles;
+  }, [w, h, occupancyKey]);
 
   const modeBanner = pendingBuildType
-    ? `Click a green tile footprint to build ${STATION_DEFS[pendingBuildType].name}`
+    ? `Choose a tile for the ${STATION_DEFS[pendingBuildType].name}`
     : movingStationId
-      ? 'Click a destination tile footprint to relocate this station'
-      : 'Click a station to train MCs, or click any open tile to build';
+      ? 'Choose an open destination for this station'
+      : 'Select a station to train or an empty tile to build';
 
   return (
-    <div className="min-w-0 rounded-md border border-border bg-card shadow-sm overflow-hidden">
+    <div className="game-case min-w-0 overflow-hidden" style={uiBorderImageStyle('panelWood', 1)}>
       {/* Studio Room Wall Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/75 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-card px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-[family-name:var(--font-pixel)] text-xs sm:text-sm text-gold">
+          <span className="font-game text-lg font-semibold leading-tight text-foreground">
             {tierDef.name}
           </span>
-          <Badge variant="muted">
-            {w}×{h} Floor
-          </Badge>
           <Badge variant="teal">
             {state.studio.stations.length}/{tierDef.maxStations} Stations
           </Badge>
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
           {pendingBuildType && <Plus className="h-3.5 w-3.5 text-teal" />}
           {movingStationId && <Move className="h-3.5 w-3.5 text-gold" />}
           <span>{modeBanner}</span>
+          {activeModeFootprint && (
+            <button type="button" className="min-h-11 px-2 font-semibold text-teal underline md:min-h-8" onClick={onCancelPlacement}>
+              Cancel
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Scrollable Pixel Room Container for wider higher-tier studios on small phones */}
-      <div className="w-full max-w-full overflow-x-auto bg-background/90 p-3 sm:p-4">
+      <div className="studio-wall" aria-hidden="true">
+        <span className="studio-wall-panel" />
+        {peakViews >= 100000 && <span className={'play-plaque ' + (peakViews >= 1000000 ? 'million' : '')}><i />{peakViews >= 1000000 ? '1M' : '100K'}</span>}
+        <b className="wall-poster">FLIP<br />TOP</b>
+        <span className="studio-window" style={{backgroundImage: `linear-gradient(90deg, transparent 48%, var(--frame) 48% 51%, transparent 51%), linear-gradient(125deg, transparent 42%, #fff4bd88 42% 49%, transparent 49%), url(${import.meta.env.BASE_URL}assets/art/barangay-studio.webp)`}} />
+        {state.studio.tier > 1 && <b className="wall-poster poster-rival">DOS<br />POR DOS</b>}
+        {state.tournaments.trophies.slice(0, 3).map((_, i) => <span className="mic-plaque" key={i}><Mic size={18} /></span>)}
+        <span className="studio-wall-panel" />
+      </div>
+
+      <div className="studio-room w-full max-w-full overflow-x-auto">
         <div
-          className="relative mx-auto grid rounded border-2 border-border bg-background shadow-inner select-none"
+          className="room-deck relative mx-auto grid select-none"
           style={{
-            gridTemplateColumns: `repeat(${w}, minmax(76px, 1fr))`,
-            gridTemplateRows: `repeat(${h}, minmax(104px, 1fr))`,
-            minWidth: `${w * 76}px`,
+            gridTemplateColumns: `repeat(${w}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${h}, clamp(46px, 13.2vw, 82px))`,
+            minWidth: `${w * 46}px`,
             maxWidth: `${w * 112}px`,
           }}
           onMouseLeave={() => setHoverTile(null)}
         >
-          {/* Base Floor Checkerboard Tiles */}
+          <Floorboards w={w} h={h} />
+          <span className="room-dust" aria-hidden="true"><i /><i /><i /></span>
           {Array.from({ length: h }, (_, y) =>
             Array.from({ length: w }, (__, x) => {
               const occupied = occupiedCells.get(`${x},${y}`);
-              const isDarkTile = (x + y) % 2 === 0;
               const inPreview =
                 hoverTile &&
                 activeModeFootprint &&
@@ -187,11 +209,10 @@ export function StudioFloor({
                   aria-label={`Studio tile ${x + 1}, ${y + 1}`}
                   onMouseEnter={() => setHoverTile({ x, y })}
                   onFocus={() => setHoverTile({ x, y })}
+                  onBlur={() => setHoverTile(null)}
                   onClick={() => onClickEmptyTile({ x, y })}
                   style={{ gridColumn: x + 1, gridRow: y + 1 }}
-                  className={`relative min-h-[104px] border border-border/25 transition-colors ${
-                    isDarkTile ? 'bg-card/55' : 'bg-popover/60'
-                  } ${
+                  className={`studio-tile relative ${
                     !occupied || occupied.id === movingStationId
                       ? 'hover:bg-secondary/70 cursor-pointer'
                       : 'cursor-default'
@@ -236,115 +257,55 @@ export function StudioFloor({
                 type="button"
                 onClick={() => onSelectStation(station.id)}
                 aria-label={`${def.name} Level ${station.level}`}
+                aria-pressed={isSelected}
+                disabled={isMoving}
                 style={{
+                  zIndex: (station.position.y + def.footprint.h) * 100,
                   gridColumn: `${station.position.x + 1} / span ${def.footprint.w}`,
                   gridRow: `${station.position.y + 1} / span ${def.footprint.h}`,
                 }}
-                className={`group relative z-10 m-1 flex flex-col justify-between overflow-visible rounded border p-1.5 text-left transition-colors cursor-pointer ${
-                  isMoving
-                    ? 'border-dashed border-gold/70 bg-secondary/40 opacity-50'
-                    : isSelected
-                      ? 'border-gold bg-secondary/95 ring-2 ring-gold/50 shadow-md'
-                      : session
-                        ? 'border-teal/65 bg-card/95 hover:border-gold/70'
-                        : 'border-border bg-card/90 hover:border-gold/60 hover:bg-secondary/85'
-                }`}
+                data-tall={def.footprint.h > 1 || undefined}
+                data-back-row={station.position.y === 0 || undefined}
+                className="studio-station group relative min-w-0 cursor-pointer"
               >
-                {/* Top Label & Level */}
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate font-[family-name:var(--font-game)] text-[11px] font-semibold text-foreground">
-                    {def.name}
+                {popups.filter(p => p.station === station.id).map(p =>
+                  <span key={p.id} role="status" className="training-stat-up">{p.text}</span>)}
+                <span className="station-caption">{def.name} · Lv.{station.level}</span>
+                <span className="studio-station-art">
+                  <StationSprite type={station.type} level={station.level} active={Boolean(session)} scale={3} />
+                </span>
+                {trainingMc && (
+                  <span className="training-mc">
+                    <McSprite appearance={trainingMc.appearance} anim="train" station={station.type} scale={2} />
+                    <span className="training-bubble">
+                      <span className="flex items-center justify-center gap-1">
+                        <EmoteSprite kind={STATION_EMOTES[station.type]} scale={1} />{drill?.shout}
+                      </span>
+                      <Progress value={pct} aria-label={trainingMc.stageName + ' training progress'} tone="teal" heightClass="h-1" />
+                    </span>
                   </span>
-                  <span className="shrink-0 rounded bg-background/85 px-1 py-0.5 font-[family-name:var(--font-game)] text-[10px] font-bold text-gold tabular-nums">
-                    Lv.{station.level}
-                  </span>
-                </div>
-
-                {/* Station Sprite + Training MC + Taglish Shout */}
-                <div className="relative flex flex-1 items-center justify-center gap-1 py-0.5">
-                  <StationSprite
-                    type={station.type}
-                    level={station.level}
-                    active={Boolean(session)}
-                    scale={2}
-                  />
-                  {trainingMc && (
-                    <div className="relative flex items-end">
-                      <McSprite
-                        appearance={trainingMc.appearance}
-                        anim="train"
-                        station={station.type}
-                        scale={2}
-                      />
-                      <div className="pointer-events-none absolute -top-4 left-1/2 z-20 -translate-x-1/2 flex items-center gap-0.5 rounded border border-gold/70 bg-popover px-1.5 py-0.5 shadow-sm">
-                        <EmoteSprite kind={STATION_EMOTES[station.type]} scale={1} />
-                        {drill && (
-                          <span className="whitespace-nowrap font-[family-name:var(--font-game)] text-[10px] font-bold text-gold">
-                            {drill.shout}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Active Training Progress */}
-                {session && trainingMc ? (
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between text-[10px] text-teal tabular-nums">
-                      <span className="truncate font-medium">{trainingMc.stageName}</span>
-                      <span>{pct}%</span>
-                    </div>
-                    <Progress value={pct} max={100} tone="teal" heightClass="h-1" />
-                  </div>
-                ) : (
-                  <div className="text-[10px] text-muted-foreground truncate">
-                    {def.focus.map((s) => s.slice(0, 3).toUpperCase()).join(' · ')}
-                  </div>
                 )}
               </button>
             );
           })}
 
           {/* Idle Wandering MCs */}
-          {idleWanderers.map(({ mcId, pos, walking, facing }) => {
-            const mc = getMcById(state, mcId);
-            if (!mc) return null;
-            return (
-              <div
-                key={`wander-${mcId}`}
-                style={{ gridColumn: pos.x + 1, gridRow: pos.y + 1 }}
-                className="pointer-events-none relative z-10 flex flex-col items-center justify-center"
-              >
-                {mc.restWeeks > 0 && (
-                  <div className="absolute -top-2 right-1">
-                    <EmoteSprite kind="sleep" scale={1} />
-                  </div>
-                )}
-                <McSprite
-                  appearance={mc.appearance}
-                  anim={mc.restWeeks > 0 ? 'idle' : walking ? 'walk' : 'idle'}
-                  facing={facing}
-                  scale={2}
-                />
-                <span className="mt-0.5 max-w-full truncate rounded bg-background/85 px-1 font-[family-name:var(--font-game)] text-[9px] text-cream">
-                  {mc.stageName}
-                </span>
-              </div>
-            );
+          {state.rosterOrder.filter(id => !activeMcIds.has(id)).slice(0, openTiles.length).map((id, i) => {
+            const mc = getMcById(state, id);
+            return mc && <Walker key={id} name={mc.stageName} line={MOOD_LINE[mc.mood]}
+              interactive={!pendingBuildType && !movingStationId} talking={talkingTo === id}
+              onTalk={() => setTalkingTo(talkingTo === id ? null : id)} onDossier={() => dossier.open?.(id)}
+              appearance={mc.appearance} tiles={openTiles} index={i}
+              w={w} h={h} paused={state.clock.paused || mc.restWeeks > 0 || talkingTo === id || state.settings.reducedMotion} />;
           })}
         </div>
       </div>
 
       {/* Hired Staff Strip along bottom of studio */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/40 px-3 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-[family-name:var(--font-game)] text-muted-foreground">
-            Crew on Floor:
-          </span>
-          {state.studio.staff.length === 0 ? (
-            <span className="text-muted-foreground">Solo operation (hire staff in the Staff tab)</span>
-          ) : (
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-card px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          {state.rosterOrder.length} {state.rosterOrder.length === 1 ? 'MC' : 'MCs'}
+          {state.studio.staff.length > 0 && (
             state.studio.staff.map((st) => (
               <span
                 key={st.id}
@@ -352,15 +313,104 @@ export function StudioFloor({
               >
                 <Sparkles className="h-3 w-3 text-teal" />
                 <span className="font-[family-name:var(--font-game)] text-foreground">{st.nickname}</span>
-                <span className="text-[11px] text-muted-foreground">Lv.{st.skill}</span>
+                <span className="text-xs text-muted-foreground">Lv.{st.skill}</span>
               </span>
             ))
           )}
         </div>
-        <span className="text-[11px] text-muted-foreground tabular-nums">
+        <span className="text-sm text-muted-foreground tabular-nums">
           {state.training.active.length} active drill{state.training.active.length === 1 ? '' : 's'}
         </span>
       </div>
     </div>
   );
+}
+
+function Walker({ appearance, tiles, index, w, h, paused, name, line, interactive, talking, onTalk, onDossier }: {
+  name: string; line: string; interactive: boolean; talking: boolean; onTalk: () => void; onDossier: () => void;
+  appearance: Appearance; tiles: GridPoint[]; index: number; w: number; h: number; paused: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const position = useRef<GridPoint | null>(null);
+  const [walking, setWalking] = useState(false);
+  const [facing, setFacing] = useState<'left' | 'right'>('right');
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !tiles.length) return;
+    const rng = createRng(appearance.seed);
+    let from = tiles.find(p => p.x === position.current?.x && p.y === position.current?.y)
+      ?? tiles[(index + Math.floor(tiles.length / 2)) % tiles.length]!;
+    let to = from;
+    const draw = (x: number, y: number) => {
+      el.dataset.nearLeft = String(x < 1);
+      el.dataset.nearRight = String(x >= w - 1.5);
+      el.dataset.nearTop = String(y < 1.6);
+      el.style.left = (100 * x / w) + '%';
+      el.style.top = (100 * y / h) + '%';
+      el.style.zIndex = String(Math.round((y + 1) * 100) + 1);
+    };
+    draw(from.x, from.y);
+    setWalking(false);
+    if (paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let start = performance.now() + rng.int(300, 1400);
+    let handle = 0;
+    const step = (now: number) => {
+      if (now >= start) {
+        if (from === to) {
+          const next = tiles.filter(p => Math.abs(p.x - from.x) + Math.abs(p.y - from.y) === 1);
+          if (!next.length) return;
+          to = next[rng.int(0, next.length - 1)]!;
+          if (to.x !== from.x) setFacing(to.x < from.x ? 'left' : 'right');
+          setWalking(true);
+        }
+        const t = Math.min(1, (now - start) / 1400);
+        draw(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        position.current = t < 0.5 ? from : to;
+        if (t === 1) {
+          from = to;
+          start = now + rng.int(400, 1800);
+          setWalking(false);
+        }
+      }
+      handle = requestAnimationFrame(step);
+    };
+    handle = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(handle);
+  }, [tiles, index, w, h, appearance.seed, paused]);
+  return <div className="studio-wanderer" ref={ref} style={{width: 100 / w + '%', height: 100 / h + '%'}}>
+    {interactive && <button type="button" className="walker-hit" aria-expanded={talking} aria-label={'Talk to ' + name} onClick={onTalk} />}
+    {interactive && talking && <span className="walker-chat"><strong>{name}</strong>{line}
+      <button type="button" onClick={onDossier}>Open Dossier</button></span>}
+    <McSprite appearance={appearance} anim={walking ? 'walk' : 'idle'} facing={facing} scale={2} />
+  </div>;
+}
+
+// Lay staggered boards in room coordinates so build cells remain invisible during play.
+function Floorboards({w, h}: {w: number; h: number}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (!ctx) return;
+    const rng = createRng(513);
+    const width = w * 48;
+    const height = h * 40;
+    const stains = ['#eac082', '#e4b577', '#ecc48b', '#e7b97c'];
+    for (let y = 0; y < height; y += 10) {
+      for (let x = -(y % 30) * 2; x < width; x += 67) {
+        ctx.fillStyle = stains[rng.int(0, stains.length - 1)]!;
+        ctx.fillRect(x, y, 67, 10);
+        ctx.fillStyle = '#f5d39d';
+        ctx.fillRect(x, y, 66, 1);
+        ctx.fillStyle = '#c4955c';
+        ctx.fillRect(x, y + 9, 67, 1);
+        ctx.fillRect(x + 66, y, 1, 9);
+        ctx.fillRect(x + 2, y + 4, 1, 1);
+        ctx.fillStyle = '#d9ac71';
+        const grain = x + rng.int(4, 24);
+        ctx.fillRect(grain, y + 5, rng.int(6, 19), 1);
+        ctx.fillRect(grain + 4, y + 4, 6, 1);
+      }
+    }
+  }, [w,h]);
+  return <canvas ref={ref} width={w * 48} height={h * 40} aria-hidden="true" className="room-boards pixel" />;
 }

@@ -118,7 +118,7 @@ export function createNewGameState(
       tick: 0,
       totalTicks: 0,
       speed: 1,
-      paused: false,
+      paused: opts.startPaused ?? false,
     },
     finances: {
       cash: preset.cash,
