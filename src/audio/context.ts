@@ -1,5 +1,7 @@
 import type { Settings } from '@/types/game';
 import { createRng, hashSeed } from '@/lib/rng';
+import { getOrCreateAudioContext, resumeAudioContext } from './audioContext';
+export { isWebAudioSupported } from './audioContext';
 
 export interface AudioBus {
   ctx: AudioContext;
@@ -21,18 +23,6 @@ let currentSettings: SaveMix = { musicVolume: 0.65, sfxVolume: 0.85, muted: fals
 let ambienceVolume = 0.55;
 let backgroundMuted = false;
 let duckUntil = 0;
-
-function getAudioContextConstructor(): typeof AudioContext | null {
-  const g = globalThis as unknown as {
-    AudioContext?: typeof AudioContext;
-    webkitAudioContext?: typeof AudioContext;
-  };
-  return g.AudioContext ?? g.webkitAudioContext ?? null;
-}
-
-export function isWebAudioSupported(): boolean {
-  return getAudioContextConstructor() !== null;
-}
 
 function createNoiseBuffer(ctx: AudioContext, seconds: number, pink: boolean): AudioBuffer {
   const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
@@ -99,11 +89,10 @@ export function getAudioBus(): AudioBus | null {
 
 function createAudioBus(): AudioBus | null {
   if (bus) return bus;
-  const Ctor = getAudioContextConstructor();
-  if (!Ctor) return null;
 
   try {
-    const ctx = new Ctor();
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return null;
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -8;
     compressor.knee.value = 5;
@@ -148,15 +137,7 @@ function createAudioBus(): AudioBus | null {
 /** Call from a trusted input handler so Safari and mobile browsers allow resume. */
 export async function unlockSharedAudio(): Promise<boolean> {
   const b = createAudioBus();
-  if (!b) return false;
-  if (b.ctx.state !== 'running') {
-    try {
-      await b.ctx.resume();
-    } catch {
-      return false;
-    }
-  }
-  return b.ctx.state === 'running';
+  return Boolean(b) && await resumeAudioContext();
 }
 
 export function updateAudioSettings(settings: SaveMix): void {

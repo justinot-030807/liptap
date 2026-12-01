@@ -22,9 +22,11 @@ import { personalityFor } from './personality';
 import { refreshRankings } from './rankings';
 import { cloneState, err, getWeekIndex, ok, okVoid } from './utils';
 import { createWorldState } from './world';
+import { AUTOSAVE_ROTATIONS_KEY, SAVE_SLOTS, slotKey } from './saveKeys';
 
 const INDEX_KEY = 'liptap:saves:index:v1';
-const slotKey = (slot: SaveSlotId) => `liptap:save:${slot}:v1`;
+const AUTOSAVE_ROTATIONS = 3;
+let lastWrittenAutosave: string | undefined;
 
 const memoryStorage = new Map<string, string>();
 
@@ -124,7 +126,7 @@ export function buildSaveSummary(state: GameState, slotId: SaveSlotId): SaveSlot
   return {
     slotId,
     version: state.version,
-    savedAt: new Date().toISOString(),
+    savedAt: state.meta.updatedAt,
     labelName: state.studio.labelName,
     managerName: state.meta.managerName,
     date: { ...state.clock.date },
@@ -371,8 +373,7 @@ export function saveToSlot(state: GameState | null, slot: SaveSlotId): ActionRes
   }
 
   const now = new Date().toISOString();
-  const snapshot = cloneState(state);
-  snapshot.meta.updatedAt = now;
+  const snapshot = { ...state, meta: { ...state.meta, updatedAt: now } };
 
   const summary = buildSaveSummary(snapshot, slot);
   summary.savedAt = now;
@@ -385,56 +386,98 @@ export function saveToSlot(state: GameState | null, slot: SaveSlotId): ActionRes
     state: snapshot,
   };
 
-  if (!writeStorage(slotKey(slot), JSON.stringify(payload))) {
-    return err('invalid_state', 'Could not save in this browser. Export your career as JSON to keep a copy.');
+  const key = slotKey(slot);
+  const previous = slot === 'auto' ? readStorage(key) : null;
+  if (previous !== null && (previous === lastWrittenAutosave || loadStoredSave(previous).ok)) {
+    const rotations = readAutosaveRotations().filter((backup) => backup !== previous);
+    rotations.unshift(previous);
+    if (!writeStorage(AUTOSAVE_ROTATIONS_KEY, JSON.stringify(rotations.slice(0, AUTOSAVE_ROTATIONS)))) {
+      return err('invalid_state', 'Could not keep the autosave backups. Export a .liptap file to keep this career.');
+    }
   }
+  const serialized = JSON.stringify(payload);
+  if (!writeStorage(key, serialized)) {
+    return err('invalid_state', 'Could not save in this browser. Export a .liptap file to keep this career.');
+  }
+  if (slot === 'auto') lastWrittenAutosave = serialized;
 
   return ok(summary);
 }
 
-export function loadFromSlot(slot: SaveSlotId): ActionResult<GameState> {
-  const raw = readStorage(slotKey(slot));
-  if (!raw) {
-    return err('not_found', `Walang save data sa "${slot}".`);
-  }
-
-  let parsed: unknown;
+function readAutosaveRotations(): string[] {
   try {
-    parsed = JSON.parse(raw) as unknown;
+    const parsed: unknown = JSON.parse(readStorage(AUTOSAVE_ROTATIONS_KEY) ?? '[]');
+    return Array.isArray(parsed)
+      ? parsed.slice(0, AUTOSAVE_ROTATIONS).filter((backup): backup is string => typeof backup === 'string')
+      : [];
   } catch {
-    return err('invalid_input', 'Sira ang JSON sa save slot.');
+    return [];
   }
+}
 
-  if (isObject(parsed) && parsed.format === 'liptap-save' && 'state' in parsed) {
-    return validateAndMigrateGameState(parsed.state);
+function loadStoredSave(raw: string): ActionResult<GameState> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isObject(parsed) && parsed.format === 'liptap-save') return importSaveFile(parsed);
+    return validateAndMigrateGameState(parsed);
+  } catch {
+    return err('invalid_input', 'Sira ang data sa save slot.');
   }
+}
 
-  return validateAndMigrateGameState(parsed);
+function readSaveSlot(slot: SaveSlotId): ActionResult<{ state: GameState; recovered: boolean }> {
+  const raw = readStorage(slotKey(slot));
+  const primary = raw === null
+    ? err('not_found', `Walang save data sa "${slot}".`)
+    : loadStoredSave(raw);
+  if (primary.ok) return ok({ state: primary.value, recovered: false });
+  if (slot === 'auto') {
+    for (const backup of readAutosaveRotations()) {
+      const loaded = loadStoredSave(backup);
+      if (loaded.ok) return ok({ state: loaded.value, recovered: true });
+    }
+  }
+  return primary;
+}
+
+export function loadFromSlot(slot: SaveSlotId): ActionResult<GameState> {
+  const loaded = readSaveSlot(slot);
+  if (!loaded.ok) return loaded;
+  const { state, recovered } = loaded.value;
+  if (recovered) saveToSlot(state, slot);
+  return ok(state);
 }
 
 export function deleteSaveSlot(slot: SaveSlotId): ActionResult {
   const raw = readStorage(slotKey(slot));
-  if (!raw) {
+  const hasRotations = slot === 'auto' && readStorage(AUTOSAVE_ROTATIONS_KEY) !== null;
+  if (raw === null && !hasRotations) {
     return err('not_found', `Walang save data sa "${slot}".`);
   }
-  if (!removeStorage(slotKey(slot))) {
+  if ((hasRotations && !removeStorage(AUTOSAVE_ROTATIONS_KEY)) || !removeStorage(slotKey(slot))) {
     return err('invalid_state', 'Could not delete this save in your browser.');
   }
   return okVoid();
 }
 
-export function listSaveSlots(): SaveSlotSummary[] {
-  const slots: SaveSlotId[] = ['auto', 'slot-1', 'slot-2', 'slot-3'];
-  const out: SaveSlotSummary[] = [];
-
-  for (const slot of slots) {
-    const loaded = loadFromSlot(slot);
-    if (!loaded.ok) continue;
-    const state = loaded.value;
-    out.push({ ...buildSaveSummary(state, slot), savedAt: state.meta.updatedAt });
+export function inspectSaveSlots() {
+  const saves: SaveSlotSummary[] = [];
+  const broken = new Set<SaveSlotId>();
+  for (const slot of SAVE_SLOTS) {
+    const loaded = readSaveSlot(slot);
+    if (!loaded.ok) {
+      if (loaded.code !== 'not_found') broken.add(slot);
+      continue;
+    }
+    const { state, recovered } = loaded.value;
+    const summary = buildSaveSummary(state, slot);
+    saves.push(recovered ? { ...summary, recovered } : summary);
   }
+  return { saves, bySlot: new Map(saves.map((save) => [save.slotId, save])), broken };
+}
 
-  return out;
+export function listSaveSlots(): SaveSlotSummary[] {
+  return inspectSaveSlots().saves;
 }
 
 export function exportSaveFile(state: GameState | null): SaveFile {
@@ -478,14 +521,19 @@ export function importSaveFile(file: unknown): ActionResult<GameState> {
     return err('invalid_input', `Hindi suportado ang save file version (${String(payload.version)}).`);
   }
 
-  return validateAndMigrateGameState(payload.state);
+  try {
+    return validateAndMigrateGameState(payload.state);
+  } catch {
+    return err('invalid_input', 'The save contains damaged career data.');
+  }
 }
 
 /** Test utility to clear in-memory/localStorage save slots cleanly if needed. */
 export function clearAllSaves(): void {
-  const slots: SaveSlotId[] = ['auto', 'slot-1', 'slot-2', 'slot-3'];
-  for (const slot of slots) {
+  lastWrittenAutosave = undefined;
+  for (const slot of SAVE_SLOTS) {
     removeStorage(slotKey(slot));
   }
   removeStorage(INDEX_KEY);
+  removeStorage(AUTOSAVE_ROTATIONS_KEY);
 }

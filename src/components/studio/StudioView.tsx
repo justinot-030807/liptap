@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Building2, Wrench, Users, BookOpen, AlertCircle, CheckCircle2, Disc3, Mic, Play, Trophy } from 'lucide-react';
 import { useGame } from '@/engine';
 import { audioEngine } from '@/audio';
@@ -49,27 +49,16 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
   const [dockOpen, setDockOpen] = useState(false);
   const desktop = useSyncExternalStore(subscribeToStudioLayout, getStudioLayout, () => false);
 
-  if (!state) return null;
-
-  const selectedStation =
-    state.studio.stations.find((s) => s.id === selectedStationId) ?? null;
-  const rehearsal = state.training.active[0];
-  const trainingStation = state.studio.stations.find((station) => station.id === rehearsal?.stationId)
-    ?? state.studio.stations.find((station) => station.type === 'writing_desk')
-    ?? state.studio.stations[0];
-  const hasTrained = Object.keys(state.training.lastDrillByMc).length > 0;
-  const hasBattled = state.lifetime.battlesHosted > 0;
-
-  const showFeedback = (ok: boolean, message: string) => {
+  const showFeedback = useCallback((ok: boolean, message: string) => {
     setFeedback({ ok, message });
     if (ok) {
       setPendingBuildType(null);
       setPendingBuildPos(null);
       setMovingStationId(null);
     }
-  };
+  }, []);
 
-  const handleSelectStation = (stationId: string) => {
+  const handleSelectStation = useCallback((stationId: string) => {
     audioEngine.playSfx('click');
     setSelectedStationId(stationId);
     setPendingBuildType(null);
@@ -78,15 +67,15 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
     setDockTab('station');
     setFeedback(null);
     setDockOpen(true);
-  };
+  }, []);
 
-  const cancelPlacement = () => {
+  const cancelPlacement = useCallback(() => {
     setPendingBuildType(null);
     setPendingBuildPos(null);
     setMovingStationId(null);
-  };
+  }, []);
 
-  const handleClickEmptyTile = (pos: GridPoint) => {
+  const handleClickEmptyTile = useCallback((pos: GridPoint) => {
     audioEngine.playSfx('click');
     setFeedback(null);
 
@@ -111,7 +100,17 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
     setPendingBuildPos(pos);
     setDockTab('station');
     setDockOpen(true);
-  };
+  }, [actions, movingStationId, pendingBuildType, showFeedback]);
+
+  if (!state) return null;
+
+  const selectedStation = state.studio.stations.find((s) => s.id === selectedStationId) ?? null;
+  const rehearsal = state.training.active[0];
+  const trainingStation = state.studio.stations.find((station) => station.id === rehearsal?.stationId)
+    ?? state.studio.stations.find((station) => station.type === 'writing_desk')
+    ?? state.studio.stations[0];
+  const hasTrained = Object.keys(state.training.lastDrillByMc).length > 0;
+  const hasBattled = state.lifetime.battlesHosted > 0;
 
   const feedbackMessage = feedback ? (
     <div
@@ -209,7 +208,14 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
         <div className="min-w-0 space-y-3">
           {(!dockOpen || desktop) && feedbackMessage}
           <StudioFloor
-            state={state}
+            studio={state.studio}
+            mcs={state.mcs}
+            rosterOrder={state.rosterOrder}
+            activeTraining={state.training.active}
+            videos={state.videos}
+            trophyCount={Math.min(3, state.tournaments.trophies.length)}
+            tick={rehearsal ? state.clock.totalTicks : 0}
+            walkersPaused={state.clock.paused || state.settings.reducedMotion}
             selectedStationId={selectedStationId}
             pendingBuildType={pendingBuildType}
             movingStationId={movingStationId}

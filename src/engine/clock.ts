@@ -23,7 +23,6 @@ import {
 } from '@/types/game';
 import { syncAchievements } from './achievements';
 import { recordYearEndAwards, scheduleYearEndAwards } from './awards';
-import { saveToSlot } from './persistence';
 import { processWeeklyContracts } from './contracts';
 import { processWeeklyEvent } from './events';
 import { refreshRankings } from './rankings';
@@ -37,6 +36,7 @@ import {
   addWeeks,
   applyCash,
   checkUnlocks,
+  cloneState,
   commitRng,
   err,
   getStaffSkillSum,
@@ -309,16 +309,41 @@ export function advanceSimulationTicks(
 ): void {
   if (duringBattlePrep) {
     if (state.battles.live?.phase !== 'prep') return;
-  } else if (state.clock.paused || state.clock.speed === 0 || state.battles.live !== null ||
-    state.career.pendingAwardsYear !== null) {
+  } else if (!canAdvanceClock(state)) {
     return;
   }
 
-  const steps = Math.max(0, Math.floor(ticks));
+  const steps = Number.isFinite(ticks) ? Math.max(0, Math.floor(ticks)) : 0;
   for (let i = 0; i < steps; i++) {
     stepSingleTick(state, feed);
     if (!duringBattlePrep && state.career.pendingAwardsYear !== null) break;
   }
+}
+
+export function canAdvanceClock(state: GameState): boolean {
+  return !state.clock.paused && state.clock.speed !== 0 && state.battles.live === null
+    && state.career.pendingAwardsYear === null;
+}
+
+function canRecoverEnergy(state: GameState, mc: MC | undefined): mc is MC {
+  return Boolean(mc && mc.status === 'signed' && mc.restWeeks === 0 && !isMcInTraining(state, mc.id));
+}
+
+/** Between training and calendar checkpoints, only the clock and resting energy can change. */
+export function cloneForClockTicks(state: GameState, ticks: number): GameState {
+  if (state.clock.tick + ticks >= TICKS_PER_WEEK ||
+    state.training.active.some((session) => session.endTick <= state.clock.totalTicks + ticks)) {
+    return cloneState(state);
+  }
+  let mcs = state.mcs;
+  for (const id of state.rosterOrder) {
+    const mc = state.mcs[id];
+    if (canRecoverEnergy(state, mc) && (mc.energy < mc.maxEnergy || (mc.mood === 'tired' && mc.energy >= 60))) {
+      if (mcs === state.mcs) mcs = { ...mcs };
+      mcs[id] = { ...mc };
+    }
+  }
+  return { ...state, clock: { ...state.clock }, mcs };
 }
 
 function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
@@ -342,8 +367,7 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
   // 2. Idle MC energy recovery
   for (const mcId of state.rosterOrder) {
     const mc = state.mcs[mcId];
-    if (!mc || mc.status !== 'signed') continue;
-    if (mc.restWeeks > 0 || isMcInTraining(state, mcId)) continue;
+    if (!canRecoverEnergy(state, mc)) continue;
     if (mc.energy < mc.maxEnergy) {
       mc.energy = Math.min(mc.maxEnergy, mc.energy + 2);
     }
@@ -389,13 +413,6 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
     }
     syncAchievements(state, feed);
 
-    if (
-      state.battles.live?.phase !== 'prep' &&
-      state.settings.autosave &&
-      weekIndex % Math.max(1, state.settings.autosaveEveryWeeks) === 0
-    ) {
-      saveToSlot(state, 'auto');
-    }
   } else if (finished.length) {
     syncAchievements(state, feed);
   }

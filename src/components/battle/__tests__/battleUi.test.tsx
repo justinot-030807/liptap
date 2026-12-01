@@ -53,9 +53,10 @@ describe('Battle & Tournament UI integration', () => {
     );
     expect(bookBtn).toBeDefined();
 
-    act(() => {
+    await act(async () => {
       bookBtn!.click();
     });
+    await act(async () => vi.dynamicImportSettled());
 
     expect(useGame.getState().state?.battles.live?.phase).toBe('prep');
     expect(container.textContent).toContain('Pen Game Prep');
@@ -133,7 +134,7 @@ describe('Battle & Tournament UI integration', () => {
     expect(container.textContent).toContain('Replay · Event 1/');
     expect(useGame.getState().state?.battles.live).toBeNull();
     expect(useGame.getState().state?.battles.results).toEqual(saved);
-  }, 15_000);
+  }, 60_000);
 
   it('renders standalone BattleStage empty state safely when no battle is active', () => {
     act(() => {

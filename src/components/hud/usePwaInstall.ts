@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isNativePlatform } from '@/lib/nativePlatform';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -11,7 +12,7 @@ export function usePwaInstall() {
     if (typeof window === 'undefined') return false;
     const standaloneMatch = window.matchMedia?.('(display-mode: standalone)').matches;
     const iosStandalone = Boolean((window.navigator as { standalone?: boolean }).standalone);
-    return Boolean(standaloneMatch || iosStandalone);
+    return Boolean(isNativePlatform() || standaloneMatch || iosStandalone || window.matchMedia?.('(display-mode: fullscreen)').matches);
   });
   const [guideOpen, setGuideOpen] = useState(false);
 

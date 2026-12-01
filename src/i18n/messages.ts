@@ -1,6 +1,8 @@
+import { titleMessages } from './titleMessages';
+
 // Entries are English, Taglish, and Tagalog, in that order.
 export const messages = {
-  language: ['Language', 'Wika / Language', 'Wika'],
+  ...titleMessages,
   settings: ['Settings', 'Settings', 'Mga Setting'],
   masterAudio: ['Master audio', 'Master audio', 'Pangunahing tunog'],
   muteAudio: ['Mute audio', 'I-mute ang audio', 'Patayin ang tunog'],
@@ -36,7 +38,6 @@ export const messages = {
   cancel: ['Cancel', 'Cancel', 'Kanselahin'],
   confirm: ['Confirm', 'Kumpirmahin', 'Tiyakin'],
   dismiss: ['Dismiss', 'Isara', 'Isara'],
-  closeDialog: ['Close dialog', 'Isara ang panel', 'Isara ang kahon'],
   skipToContent: ['Skip to game content', 'Diretso sa game content', 'Diretso sa nilalaman ng laro'],
   mainNav: ['Main navigation', 'Main navigation', 'Pangunahing nabigasyon'],
   notifications: ['Notifications', 'Notifications', 'Mga Abiso'],
@@ -118,19 +119,13 @@ export const messages = {
   browseLeagues: ['Browse Leagues', 'Tingnan ang mga liga', 'Tingnan ang mga liga'],
   trophies: ['Trophies', 'Trophies', 'Mga Tropeo'],
   saves: ['Save & Load Career', 'Save & Load Career', 'Mag-imbak o Magbukas ng Karera'],
-  savedCareers: ['Saved Careers', 'Mga Naka-save na Career', 'Mga Nakaimbak na Karera'],
   saveSlot: ['Save slot {number}', 'Save slot {number}', 'Lalagyan ng tala {number}'],
   autoSlot: ['Autosave slot', 'Autosave slot', 'Awtomatikong tala'],
   empty: ['Empty', 'Bakante', 'Walang laman'],
-  importSave: ['Import save', 'Mag-import ng save', 'Magbukas ng tala'],
-  exportSave: ['Export JSON', 'I-export ang JSON', 'Maglabas ng JSON'],
-  newCareer: ['New Career', 'New Career', 'Bagong Karera'],
-  continue: ['Continue', 'Ituloy', 'Ipagpatuloy'],
+  exportSave: ['Export .liptap', 'I-export ang .liptap', 'Maglabas ng .liptap'],
   load: ['Load', 'Load', 'Buksan'],
   save: ['Save', 'Save', 'Itala'],
   loading: ['Loading…', 'Naglo-load…', 'Binubuksan…'],
-  retry: ['Try again', 'Subukan ulit', 'Subukang muli'],
-  importing: ['Reading save…', 'Binabasa ang save…', 'Binabasa ang tala…'],
   emptySlot: ['No career stored in this slot yet.', 'Wala pang career sa slot na ito.', 'Wala pang karerang nakaimbak dito.'],
   emptyRoster: ['No signed MCs on your roster', 'Wala pang naka-sign na MC', 'Walang nakapirmang MC sa pangkat mo'],
   brokenRoster: ['Some signed MCs could not be found in this career.', 'May signed MC na hindi makita sa save.', 'May nakapirmang MC na hindi makita sa karerang ito.'],
@@ -140,7 +135,6 @@ export const messages = {
   brokenHistory: ['Some results are missing from this career.', 'May battle result na wala sa save.', 'May mga resulta ng laban na kulang sa karerang ito.'],
   emptyBracket: ['The bracket appears once registration closes.', 'Lalabas ang bracket kapag tapos na ang registration.', 'Lalabas ang hanay ng laban kapag sarado na ang pagpapatala.'],
   brokenBracket: ['Some bracket entries could not be found.', 'May bracket entry na hindi makita.', 'May kalahok sa hanay na hindi makita.'],
-  brokenSaves: ['Some save slots could not be read. Try again or import a backup.', 'May save slot na hindi mabasa. Subukan ulit o mag-import ng backup.', 'May nakaimbak na talang hindi mabasa. Subukang muli o magbukas ng reserbang kopya.'],
   tipLabel: ['Help with {topic}', 'Tulong sa {topic}', 'Gabay sa {topic}'],
   tipStudio: ['Use the arrow keys to move between tiles. Press Enter or Space to open a station or build on an empty tile.', 'Gamitin ang arrow keys para lumipat ng tile. Enter o Space para buksan ang station o mag-build.', 'Gamitin ang mga palaso upang lumipat ng baldosa. Pindutin ang Enter o Space upang buksan ang puwesto o bumuo.'],
   tipCombos: ['Have the same MC finish two matching drills close together to earn bonus stats and sometimes a trait. The Combo Book gives clues.', 'Ipagawa sa parehong MC ang dalawang magkaugnay na drill nang magkasunod. May bonus stats o trait. Nasa Combo Book ang clues.', 'Ipagawa sa parehong MC ang dalawang magkaugnay na ehersisyo nang magkasunod. May dagdag na puntos at kung minsan ay katangian. Nasa talaan ang mga pahiwatig.'],
@@ -197,12 +191,6 @@ export const messages = {
   tutorialTactic: ['Pick a tactic', 'Pumili ng tactic', 'Pumili ng taktika'],
   tutorialTacticText: ['Enter the stage and choose a tactic for round one. Look for a good beat fit and check the stamina cost.', 'Pumasok sa stage at pumili ng tactic sa unang round. Tingnan ang beat fit at ang stamina cost.', 'Umakyat sa entablado at pumili ng taktika sa unang yugto. Tingnan ang tugma sa kumpas at lakas na gugugulin.'],
   verdict: ['{winner} wins {split}.', 'Panalo si {winner}, {split}.', 'Nanalo si {winner}, {split}.'],
-  startCareer: ['Launch label with {name}', 'Ilunsad ang label kasama si {name}', 'Simulan ang tatak kasama si {name}'],
-  firstMC: ['Sign your first MC', 'I-sign ang unang MC mo', 'Pirmahan ang unang MC mo'],
-  labelSetup: ['Label setup', 'Label setup', 'Paghahanda ng Tatak'],
-  difficulty: ['Difficulty', 'Difficulty', 'Hirap'],
-  managerName: ['Manager name', 'Pangalan ng manager', 'Pangalan ng tagapamahala'],
-  labelName: ['Label name', 'Pangalan ng label', 'Pangalan ng tatak'],
 } as const satisfies Record<string, readonly [string, string, string]>;
 
 export type MessageKey = keyof typeof messages;

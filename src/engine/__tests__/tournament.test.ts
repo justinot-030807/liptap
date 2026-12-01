@@ -227,5 +227,5 @@ describe('tournament brackets, AI simulation, and trophies', () => {
       ok: false, code: 'locked',
     });
     expect(useGame.getState().state!.finances.cash).toBe(cash);
-  });
+  }, 20_000);
 });

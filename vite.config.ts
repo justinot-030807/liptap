@@ -19,8 +19,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'favicon.ico', 'icons/apple-touch-icon.png'],
       manifest: {
         id: './',
@@ -42,6 +42,14 @@ export default defineConfig({
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        screenshots: [
+          { src: 'pwa/studio-desktop.webp', sizes: '1280x800', type: 'image/webp', form_factor: 'wide', label: 'Studio floor on desktop' },
+          { src: 'pwa/studio-mobile.webp', sizes: '390x844', type: 'image/webp', form_factor: 'narrow', label: 'Studio floor on mobile' },
+        ],
+        shortcuts: [
+          { name: 'Continue', url: './?action=continue', icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }] },
+          { name: 'New Battle', url: './?action=new-battle', icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }] },
+        ],
       },
       workbox: {
         // Precache everything the game needs so it runs 100% offline once installed.
@@ -50,7 +58,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
+        skipWaiting: false,
       },
       devOptions: {
         enabled: false,
@@ -65,6 +73,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    chunkSizeWarningLimit: 1500,
+    // Keep alternate font subsets out of the render-blocking title stylesheet.
+    assetsInlineLimit: (path) => /\.woff2?$/.test(path) ? false : undefined,
   },
 });

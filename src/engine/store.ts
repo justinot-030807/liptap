@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ActionResult, GameActions, GameFeedEvent, GameStore } from '@/types/actions';
 import type { GameState } from '@/types/game';
+import { cancelAutosave, queueAutosave } from './autosave';
 import { syncAchievements } from './achievements';
 import {
   advancePlayback,
@@ -17,6 +18,8 @@ import {
 } from './battle';
 import {
   advanceSimulationTicks,
+  canAdvanceClock,
+  cloneForClockTicks,
   createNewGamePlusState,
   createNewGameState,
   setClockSpeed,
@@ -79,7 +82,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
     const result = fn(draft, feed);
     if (result.ok) {
       if (updateAchievements) syncAchievements(draft, feed);
-      if (draft.settings.autosave) saveToSlot(draft, 'auto');
+      queueAutosave(draft);
       set((s) => {
         const combined = [...s.feed, ...feed];
         return {
@@ -96,21 +99,21 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
 
   function mutateDraft(
     fn: (draft: GameState, feed: GameFeedEvent[]) => void,
+    clockTicks?: number,
   ): void {
     const current = get().state;
     if (!current) return;
-    const draft = cloneState(current);
+    if (clockTicks !== undefined && (!canAdvanceClock(current) || clockTicks < 1)) return;
+    const draft = clockTicks === undefined ? cloneState(current) : cloneForClockTicks(current, clockTicks);
     const feed: GameFeedEvent[] = [];
     fn(draft, feed);
-    if (draft.settings.autosave && (
-      draft.battles.live?.phase !== current.battles.live?.phase ||
-      draft.world.pendingEvent?.id !== current.world.pendingEvent?.id ||
-      draft.rosterOrder.length !== current.rosterOrder.length ||
-      draft.career.pendingAwardsYear !== current.career.pendingAwardsYear ||
-      feed.some((event) => event.type === 'training_done' || event.type === 'achievement' || event.type === 'unlock')
-    )) {
-      saveToSlot(draft, 'auto');
-    }
+    const checkpoint = clockTicks === undefined || feed.some((event) => (
+      event.type === 'week_passed' ? event.weekIndex % Math.max(1, draft.settings.autosaveEveryWeeks) === 0
+        : event.type === 'training_done' || event.type === 'achievement' || event.type === 'unlock'
+    ));
+    const ceremonyOpened = draft.career.pendingAwardsYear !== null
+      && current.career.pendingAwardsYear === null;
+    queueAutosave(draft, ceremonyOpened ? 'immediate' : checkpoint ? 'throttled' : 'flush-only');
     set((s) => {
       const combined = [...s.feed, ...feed];
       return {
@@ -140,7 +143,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       newGame: (opts) => {
         const res = createNewGameState(opts);
         if (!res.ok) return res;
-        if (res.value.settings.autosave) saveToSlot(res.value, 'auto');
+        queueAutosave(res.value, 'immediate');
         set({ state: res.value, feed: [] });
         return okVoid();
       },
@@ -155,6 +158,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
           const saved = saveToSlot(result.value, 'auto');
           if (!saved.ok) return saved;
         }
+        cancelAutosave();
         set({ state: result.value, feed });
         return okVoid();
       },
@@ -170,9 +174,10 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       }),
 
       tick: (ticks = 1) => {
+        const steps = Number.isFinite(ticks) ? Math.floor(ticks) : 0;
         mutateDraft((draft, feed) => {
-          advanceSimulationTicks(draft, ticks, feed);
-        });
+          advanceSimulationTicks(draft, steps, feed);
+        }, steps);
       },
 
       setSpeed: (speed) => {
@@ -311,16 +316,25 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       },
 
       /* ---- persistence ---- */
-      save: (slot) => saveToSlot(get().state, slot),
+      save: (slot) => {
+        const result = saveToSlot(get().state, slot);
+        if (result.ok && slot === 'auto') cancelAutosave();
+        return result;
+      },
 
       load: (slot) => {
         const res = loadFromSlot(slot);
         if (!res.ok) return res;
+        cancelAutosave();
         set({ state: res.value, feed: [] });
         return okVoid();
       },
 
-      deleteSave: (slot) => deleteSaveSlot(slot),
+      deleteSave: (slot) => {
+        const result = deleteSaveSlot(slot);
+        if (result.ok && slot === 'auto') cancelAutosave();
+        return result;
+      },
 
       listSaves: () => listSaveSlots(),
 
@@ -329,6 +343,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       importSave: (file) => {
         const res = importSaveFile(file);
         if (!res.ok) return res;
+        queueAutosave(res.value, 'immediate');
         set({ state: res.value, feed: [] });
         return okVoid();
       },

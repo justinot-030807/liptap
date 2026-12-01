@@ -1,9 +1,13 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import { chromium, type Browser, type Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import { preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const installedBrowser = [
@@ -14,21 +18,34 @@ const installedBrowser = [
 ].find((path): path is string => Boolean(path && existsSync(path)));
 
 describe.skipIf(!installedBrowser)('Chromium accessibility and responsive layouts', () => {
-  let server: ViteDevServer;
+  let server: PreviewServer;
   let browser: Browser;
+  let tempRoot: string;
+  let outDir: string;
   let url: string;
 
   beforeAll(async () => {
-    server = await createServer({ server: { host: '127.0.0.1', port: 0, watch: null } });
-    await server.listen();
-    const address = server.httpServer!.address() as AddressInfo;
+    tempRoot = await realpath(tmpdir());
+    outDir = await realpath(await mkdtemp(join(tempRoot, 'liptap-accessibility-')));
+    await promisify(execFile)(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', outDir], {
+      env: { ...process.env, NODE_ENV: 'production' },
+      timeout: 100_000,
+    });
+    server = await preview({
+      build: { outDir },
+      preview: { host: '127.0.0.1', port: 0, strictPort: true },
+    });
+    const address = server.httpServer.address() as AddressInfo;
     url = `http://127.0.0.1:${address.port}/`;
     browser = await chromium.launch({ executablePath: installedBrowser });
-  }, 60_000);
+  }, 120_000);
 
   afterAll(async () => {
     await browser?.close();
     await server?.close();
+    if (outDir && dirname(outDir) === tempRoot && basename(outDir).startsWith('liptap-accessibility-')) {
+      await rm(outDir, { recursive: true, force: true });
+    }
   }, 60_000);
 
   async function audit(page: Page, screen: string) {
@@ -51,7 +68,7 @@ describe.skipIf(!installedBrowser)('Chromium accessibility and responsive layout
     it(`checks Title, Studio, Battle and Tournament at ${viewport.width}×${viewport.height}`, async () => {
       const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      page.setDefaultTimeout(20_000);
+      page.setDefaultTimeout(30_000);
       const target = (name: string) => page.locator(`[data-guide-target="${name}"]:visible`).first();
       try {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -112,6 +129,6 @@ describe.skipIf(!installedBrowser)('Chromium accessibility and responsive layout
       } finally {
         await context.close();
       }
-    }, 120_000);
+    }, 180_000);
   }
 });

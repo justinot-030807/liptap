@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { useMotionAllowed } from '@/lib/pageActivity';
 import { stationArt, useRoomImage } from './roomArt';
 import { OUTLINE_COLOR, blendHex } from '@/assets/palettes';
 import type { StationType } from '@/types/game';
@@ -280,7 +281,7 @@ function buildStationGrid(type: string, level: number, active: boolean, frame: n
  * Kairosoft-style pixel-art studio station sprite (32x32 logical grid).
  * Visually scales upgrade level (1..5) and animates when `active` is true.
  */
-export function StationSprite({
+export const StationSprite = memo(function StationSprite({
   type,
   level = 1,
   active = false,
@@ -293,20 +294,20 @@ export function StationSprite({
   const width = STATION_W * safeScale;
   const height = STATION_H * safeScale;
   const [frame, setFrame] = useState(0);
+  const motion = useMotionAllowed();
 
   useEffect(() => {
     if (!active || typeof window === 'undefined') {
       setFrame(0);
       return;
     }
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
+    if (!motion) return;
 
     const timer = window.setInterval(() => {
-      setFrame((f) => (f + 1) % 2);
+      if (!document.hidden) setFrame((f) => (f + 1) % 2);
     }, 340);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, motion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -362,4 +363,4 @@ export function StationSprite({
       style={{ width, height, imageRendering: 'pixelated' }}
     />
   );
-}
+});

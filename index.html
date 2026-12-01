@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-PH">
+<html lang="fil">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -16,10 +16,45 @@
     <meta name="apple-mobile-web-app-title" content="LIPTAP" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="./favicon.ico" sizes="32x32" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" href="./pwa/ios-1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="./pwa/ios-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="./pwa/ios-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="./pwa/ios-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="preload" as="image" href="./pwa/studio-cover-small.webp" media="(max-width: 767px)" fetchpriority="high" />
+    <link rel="preload" as="image" href="./assets/art/barangay-studio.webp" media="(min-width: 768px)" fetchpriority="high" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="game-shell min-h-dvh px-3 py-3 text-foreground sm:px-6 sm:py-8" aria-busy="true" lang="en">
+        <div class="mx-auto grid max-w-6xl gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.92fr)] lg:items-start lg:gap-5">
+          <div class="game-case overflow-hidden">
+            <div class="enamel-sign flex items-center gap-3 px-3 py-2.5 sm:px-5 sm:py-4">
+              <img src="./icons/icon-192.png" alt="" width="44" height="44" class="pixel size-11 shrink-0 sm:size-14" />
+              <div>
+                <h1 class="font-pixel text-[clamp(2rem,8vw,4rem)] leading-none text-cream">LIPTAP</h1>
+                <p class="font-game text-base leading-tight sm:text-xl">Battle Rap Manager</p>
+              </div>
+            </div>
+            <picture>
+              <source media="(max-width: 767px)" srcset="./pwa/studio-cover-small.webp" />
+              <img
+                src="./assets/art/barangay-studio.webp"
+                alt="Two MCs perform outside a barangay recording studio beside a basketball court"
+                width="1200"
+                height="800"
+                fetchpriority="high"
+                class="block aspect-[1.95] w-full object-cover object-[50%_57%] lg:aspect-[4/3]"
+              />
+            </picture>
+          </div>
+          <p role="status" class="flex min-h-24 items-center justify-center gap-3 px-4 font-game text-teal">
+            <span aria-hidden="true" class="size-3 bg-teal shadow-[4px_4px_0_var(--primary)] motion-safe:animate-pulse"></span>
+            Loading LIPTAP…
+          </p>
+        </div>
+      </main>
+    </div>
     <noscript>LIPTAP needs JavaScript to run.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

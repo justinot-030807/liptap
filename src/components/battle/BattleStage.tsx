@@ -1,5 +1,6 @@
 import { hostArt, useRoomImage } from '@/sprites/roomArt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageVisible } from '@/lib/pageActivity';
 import {
   AlertTriangle,
   FastForward,
@@ -264,6 +265,7 @@ export function BattleStage({
   replayResult,
   className,
 }: BattleStageProps) {
+  const visible = usePageVisible();
   const t = useText();
   const reduceFlashing = useInterfaceSettings((settings) => settings.reduceFlashing);
   const state = useGame((s) => s.state);
@@ -392,7 +394,7 @@ export function BattleStage({
 
   // Auto-advance playback during `round_playing`
   useEffect(() => {
-    if (!battle || battle.phase !== 'round_playing' || playbackPaused || timingActive) return;
+    if (!visible || !battle || battle.phase !== 'round_playing' || playbackPaused || timingActive) return;
     const baseMs =
       currentBeat.bpm > 0
         ? Math.max(450, Math.round((60000 / currentBeat.bpm) * 2))
@@ -400,9 +402,11 @@ export function BattleStage({
     const readingMultiplier = textSpeed === 'slow' ? 1.4 : textSpeed === 'fast' ? 0.7 : 1;
     const intervalMs = Math.max(260, Math.round(baseMs * readingMultiplier / speed));
 
-    const timer = window.setInterval(advance, intervalMs);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) advance();
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, textSpeed, timingActive, advance]);
+  }, [visible, battle?.phase, battle?.currentRound, currentBeat.bpm, playbackPaused, speed, textSpeed, timingActive, advance]);
 
   // Trigger SFX on newly revealed battle events
   useEffect(() => {
@@ -1348,7 +1352,7 @@ export function BattleStage({
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-[family-name:var(--font-game)] text-[11px] opacity-80 tabular-nums">
+                      <span className="font-[family-name:var(--font-game)] text-[11px] tabular-nums">
                         {ev.round === 4 ? 'OT' : `R${ev.round}`}
                       </span>
                       <span className="font-[family-name:var(--font-game)] font-semibold">

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { TIMING_TARGET } from '@/data/battle';
 import type { BattleTimingInput, BattleTimingKind } from '@/types/game';
+import { usePageVisible } from '@/lib/pageActivity';
 
 interface RhythmWindowProps {
   kind: BattleTimingKind;
@@ -15,6 +16,7 @@ interface RhythmWindowProps {
 export function RhythmWindow({ kind, beatPhase, beatStartedAt, beatMs, reducedMotion, onResolve }: RhythmWindowProps) {
   const firstBeat = useRef(beatPhase + 1);
   const openedAt = useRef(performance.now());
+  const visible = usePageVisible();
   const marker = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLElement>(null);
   const [targetStart, targetEnd] = TIMING_TARGET[kind];
@@ -35,9 +37,24 @@ export function RhythmWindow({ kind, beatPhase, beatStartedAt, beatMs, reducedMo
   }, []);
 
   useEffect(() => {
-    if (reducedMotion) return;
+    let hiddenSince = document.hidden ? performance.now() : undefined;
+    const updateClock = () => {
+      const now = performance.now();
+      if (document.hidden) hiddenSince = now;
+      else if (hiddenSince !== undefined) {
+        openedAt.current += now - hiddenSince;
+        hiddenSince = undefined;
+      }
+    };
+    document.addEventListener('visibilitychange', updateClock);
+    return () => document.removeEventListener('visibilitychange', updateClock);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || reducedMotion) return;
     let frame = 0;
     const update = (now: number) => {
+      if (document.hidden) return;
       const progress = progressAt(now);
       if (progress >= 1 || now - openedAt.current > beatMs * 4) {
         onResolve('skip');

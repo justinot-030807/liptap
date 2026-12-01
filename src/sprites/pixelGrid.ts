@@ -4,7 +4,8 @@ import { OUTLINE_COLOR } from '@/assets/palettes';
 export type PixelGrid = (string | null)[][];
 
 const MAX_CACHE_ENTRIES = 600;
-const canvasCache = new Map<string, HTMLCanvasElement>();
+type SpriteCanvas = OffscreenCanvas | HTMLCanvasElement;
+const canvasCache = new Map<string, SpriteCanvas>();
 
 export function createGrid(width: number, height: number): PixelGrid {
   return Array.from({ length: height }, () => Array<string | null>(width).fill(null));
@@ -103,7 +104,7 @@ export function applyOutline(grid: PixelGrid, outlineColor = OUTLINE_COLOR): Pix
 }
 
 /** Render a PixelGrid onto an offscreen canvas at 1:1 logical resolution (cached). */
-export function getCachedOffscreenCanvas(grid: PixelGrid, cacheKey: string): HTMLCanvasElement | null {
+export function getCachedOffscreenCanvas(grid: PixelGrid, cacheKey: string): SpriteCanvas | null {
   if (typeof document === 'undefined') return null;
 
   const existing = canvasCache.get(cacheKey);
@@ -111,10 +112,19 @@ export function getCachedOffscreenCanvas(grid: PixelGrid, cacheKey: string): HTM
 
   const h = grid.length;
   const w = grid[0]?.length ?? 0;
-  const off = document.createElement('canvas');
+  let off: SpriteCanvas = typeof OffscreenCanvas === 'undefined'
+    ? document.createElement('canvas')
+    : new OffscreenCanvas(w, h);
   off.width = w;
   off.height = h;
-  const ctx = off.getContext('2d');
+  // The atlas entries are tiny and painted once. A software buffer avoids a GPU surface per frame.
+  let ctx = off.getContext('2d', { willReadFrequently: true });
+  if (!ctx && !(off instanceof HTMLCanvasElement)) {
+    off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    ctx = off.getContext('2d', { willReadFrequently: true });
+  }
   if (!ctx) return null;
 
   ctx.imageSmoothingEnabled = false;

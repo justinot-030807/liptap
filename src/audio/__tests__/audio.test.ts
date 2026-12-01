@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioEngine, playFeedSfx } from '@/audio';
+import { audioEngine, playFeedSfx } from '@/audio/audioEngine';
 import { BEATS } from '@/data';
 import type { GameFeedEvent } from '@/types/actions';
 import type { SfxId } from '@/types/media';

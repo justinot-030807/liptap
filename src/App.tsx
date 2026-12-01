@@ -1,73 +1,46 @@
-import { useEffect, useState } from 'react';
-import { useGame } from '@/engine';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { audioEngine, bindAudioGestures } from '@/audio';
-import {
-  TitleScreen,
-  GameHud,
-  CareerLogView,
-  type HudTabId,
-} from '@/components/hud';
-import { StudioView } from '@/components/studio';
-import { RosterView } from '@/components/roster';
-import { BattleHub } from '@/components/battle';
-import { TournamentView } from '@/components/tournament';
+import { TitleScreen } from '@/components/hud/TitleScreen';
+import { PixelLoader } from '@/components/ui/PixelLoader';
+import { PwaStatus } from '@/components/hud/PwaStatus';
+import type { HudTabId } from '@/components/hud/GameHud';
+
+const GameSession = lazy(() => import('./GameSession'));
+const AudioRuntime = lazy(() => import('@/audio/AudioRuntime'));
 
 export function App() {
-  const state = useGame((s) => s.state);
-  const [activeTab, setActiveTab] = useState<HudTabId>('studio');
-  const [dossierId, setDossierId] = useState<string | null>(null);
-
-  const hasLiveBattle = Boolean(state?.battles.live);
-  const settings = state?.settings;
-  const musicScreen = !state ? 'title' : activeTab === 'battle' || hasLiveBattle ? 'prebattle' : 'studio';
-
-  useEffect(bindAudioGestures, []);
-
+  const [initialTab, setInitialTab] = useState<HudTabId | null>(null);
+  const [audioRequested, setAudioRequested] = useState(false);
+  useEffect(() => bindAudioGestures(() => setAudioRequested(true)), []);
   useEffect(() => {
-    audioEngine.applySettings(settings);
-  }, [settings]);
+    if (initialTab) return;
+    audioEngine.setScreen('title');
+    return () => audioEngine.setScreen(null);
+  }, [initialTab]);
 
-  useEffect(() => {
-    audioEngine.setScreen(musicScreen);
-  }, [musicScreen]);
-  useEffect(() => () => audioEngine.setScreen(null), []);
-
-  // Auto-focus the Battle tab whenever a live battle starts (e.g. from TournamentView or loaded save).
-  useEffect(() => {
-    if (hasLiveBattle && activeTab !== 'battle') {
-      setActiveTab('battle');
-    }
-  }, [hasLiveBattle, activeTab]);
-
-  if (!state) {
-    return <TitleScreen onGameStarted={() => setActiveTab('studio')} />;
+  async function saveBeforeReload() {
+    if (!initialTab) return;
+    const { flushAutosave } = await import('@/engine/autosave');
+    const result = flushAutosave();
+    if (result && !result.ok) return result.message;
   }
 
-  const openTab = (tab: HudTabId) => {
-    if (hasLiveBattle || tab === activeTab) return;
-    setDossierId(null);
-    setActiveTab(tab);
-    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-  };
-
   return (
-    <GameHud activeTab={hasLiveBattle ? 'battle' : activeTab} onTabChange={openTab}>
-      {activeTab === 'studio' && <StudioView onOpenBattles={() => openTab('battle')} onOpenTournaments={() => openTab('tournament')} />}
-      {activeTab === 'roster' && <RosterView initialMcId={dossierId} />}
-      {activeTab === 'battle' && (
-        <BattleHub
-          onOpenTournaments={() => openTab('tournament')}
-          onSelectMc={(id) => {
-            openTab('roster');
-            setDossierId(id);
-          }}
-        />
+    <>
+      <PwaStatus beforeReload={saveBeforeReload} />
+      {initialTab ? (
+        <Suspense fallback={<main><PixelLoader label="Loading career…" /></main>}>
+          <GameSession initialTab={initialTab} />
+        </Suspense>
+      ) : (
+        <TitleScreen onGameStarted={setInitialTab} />
       )}
-      {activeTab === 'tournament' && (
-        <TournamentView onBattleStarted={() => setActiveTab('battle')} />
+      {(audioRequested || initialTab) && (
+        <Suspense fallback={<div className="sr-only"><PixelLoader label="Loading audio…" /></div>}>
+          <AudioRuntime />
+        </Suspense>
       )}
-      {activeTab === 'log' && <CareerLogView />}
-    </GameHud>
+    </>
   );
 }
 

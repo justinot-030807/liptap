@@ -36,13 +36,14 @@ import {
   type MC,
   type TournamentInstance,
 } from '@/types/game';
-import { BattleStage } from './BattleStage';
 import { ScorecardDetails, ScorecardModal } from './ScorecardModal';
 import { useText } from '@/i18n';
 import { ListBoundary } from '@/components/ui/ListFeedback';
 import { ContextTip } from '@/components/ui/ContextTip';
+import { PixelLoader } from '@/components/ui/PixelLoader';
 
 const BattleHistory = lazy(() => import('./BattleHistory').then(({ BattleHistory }) => ({ default: BattleHistory })));
+const BattleStage = lazy(() => import('./BattleStage').then(({ BattleStage }) => ({ default: BattleStage })));
 
 export interface BattleHubProps {
   onOpenTournaments?: () => void;
@@ -137,18 +138,24 @@ export function BattleHub({
   // Render live battle stage automatically if a battle is active
   if (state.battles.live) {
     return (
-      <BattleStage
-        className={className}
-        onComplete={(result) => setJustFinishedResult(result)}
-        onClose={() => setJustFinishedResult(null)}
-      />
+      <ListBoundary fallback={<PixelLoader label="Loading the stage…" />} error="The battle stage could not load.">
+        <BattleStage
+          className={className}
+          onComplete={(result) => setJustFinishedResult(result)}
+          onClose={() => setJustFinishedResult(null)}
+        />
+      </ListBoundary>
     );
   }
 
   const replayResult = replayId ? state.battles.results[replayId] : undefined;
   if (replayResult) {
-    return <BattleStage key={replayResult.id} className={className} replayResult={replayResult}
-      onClose={() => setReplayId(null)} />;
+    return (
+      <ListBoundary fallback={<PixelLoader label="Loading replay…" />} error="The replay could not load.">
+        <BattleStage key={replayResult.id} className={className} replayResult={replayResult}
+          onClose={() => setReplayId(null)} />
+      </ListBoundary>
+    );
   }
 
   // Show just-finished battle verdict cleanly if `finishBattle()` cleared `battles.live`

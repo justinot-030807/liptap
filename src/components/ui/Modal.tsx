@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useText } from '@/i18n';
+import { useTitleText } from '@/i18n/titleText';
 
 const SIZE_CLASSES = {
   sm: 'max-w-md',
@@ -31,7 +31,7 @@ export function Modal({
   footer,
   className,
 }: ModalProps) {
-  const t = useText();
+  const t = useTitleText();
   const titleId = React.useId();
   const descriptionId = React.useId();
   const dialogRef = React.useRef<HTMLDialogElement>(null);
@@ -45,7 +45,9 @@ export function Modal({
     return () => {
       if (typeof dialog.close === 'function') dialog.close();
       else dialog.removeAttribute('open');
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected && document.activeElement !== previousFocus) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 

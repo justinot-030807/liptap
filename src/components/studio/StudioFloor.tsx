@@ -1,8 +1,8 @@
 import { DossierNavigation } from '@/components/hud/DossierNavigation';
-import { useContext, useEffect, useRef, useMemo, useState, type KeyboardEvent } from 'react';
+import { memo, useContext, useEffect, useRef, useMemo, useState, type KeyboardEvent } from 'react';
 import { Move, Plus, Sparkles, Mic } from 'lucide-react';
 import { KEY_ART, uiBorderImageStyle } from '@/assets/artManifest';
-import { useGame, getMcById } from '@/engine';
+import { useGame } from '@/engine';
 import { DRILLS_BY_ID, STATION_DEFS, STUDIO_TIERS } from '@/data';
 import { createRng } from '@/lib/rng';
 import { EmoteSprite, McSprite, StationSprite } from '@/sprites';
@@ -11,6 +11,7 @@ import type { Appearance, Mood, GameState, GridPoint, StationType, StudioStation
 import { Badge, Progress } from '@/components/ui';
 import { canPlaceAt } from './studioGrid';
 import { useText } from '@/i18n';
+import { useMotionAllowed } from '@/lib/pageActivity';
 
 const STATION_EMOTES: Record<StationType, EmoteKind> = {
   writing_desk: 'idea',
@@ -25,12 +26,14 @@ const MOOD_LINE: Record<Mood,string> = {
   fired_up: 'Game na game!', confident: 'Kaya ko ’to!', steady: 'Tamang ensayo.',
   tired: 'Pahinga muna.', tilted: 'Bawi tayo!', slump: 'Hanap ng ritmo…',
 };
+const WALK_DURATION_MS = 1400;
 
 function useTrainingPopups() {
   const [popups, setPopups] = useState<{ id: string; station: string; text: string }[]>([]);
   useEffect(() => {
     const timers = new Set<number>();
     const unsubscribe = useGame.subscribe((next, previous) => {
+      if (!next.feed.length || next.feed === previous.feed) return;
       const fresh = next.feed.filter(event => !previous.feed.includes(event));
       for (const event of fresh) {
         if (event.type !== 'training_done') continue;
@@ -56,7 +59,14 @@ function useTrainingPopups() {
 }
 
 export interface StudioFloorProps {
-  state: GameState;
+  studio: GameState['studio'];
+  mcs: GameState['mcs'];
+  rosterOrder: GameState['rosterOrder'];
+  activeTraining: GameState['training']['active'];
+  videos: GameState['videos'];
+  trophyCount: number;
+  tick: number;
+  walkersPaused: boolean;
   selectedStationId: string | null;
   pendingBuildType: StationType | null;
   movingStationId: string | null;
@@ -65,8 +75,15 @@ export interface StudioFloorProps {
   onCancelPlacement: () => void;
 }
 
-export function StudioFloor({
-  state,
+export const StudioFloor = memo(function StudioFloor({
+  studio,
+  mcs,
+  rosterOrder,
+  activeTraining,
+  videos,
+  trophyCount,
+  tick,
+  walkersPaused,
   selectedStationId,
   pendingBuildType,
   movingStationId,
@@ -76,38 +93,41 @@ export function StudioFloor({
 }: StudioFloorProps) {
   const t = useText();
   const popups = useTrainingPopups();
-  const peakViews = Object.values(state.videos).reduce((max, v) => Math.max(max, v.views), 0);
+  const peakViews = useMemo(
+    () => Object.values(videos).reduce((max, video) => Math.max(max, video.views), 0),
+    [videos],
+  );
   const [talkingTo, setTalkingTo] = useState<string | null>(null);
   const dossier = useContext(DossierNavigation);
   const [hoverTile, setHoverTile] = useState<GridPoint | null>(null);
   const [focusedTile, setFocusedTile] = useState<GridPoint>({ x: 0, y: 0 });
 
-  const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
+  const tierDef = STUDIO_TIERS.find((t) => t.tier === studio.tier) ?? STUDIO_TIERS[0]!;
   const { w, h } = tierDef.gridSize;
 
   const activeModeFootprint = useMemo(() => {
     if (pendingBuildType) return STATION_DEFS[pendingBuildType].footprint;
     if (movingStationId) {
-      const moving = state.studio.stations.find((s) => s.id === movingStationId);
+      const moving = studio.stations.find((s) => s.id === movingStationId);
       return moving ? STATION_DEFS[moving.type].footprint : null;
     }
     return null;
-  }, [pendingBuildType, movingStationId, state.studio.stations]);
+  }, [pendingBuildType, movingStationId, studio.stations]);
 
   const hoverValid = useMemo(() => {
     if (!hoverTile || !activeModeFootprint) return false;
     return canPlaceAt(
       tierDef.gridSize,
-      state.studio.stations,
+      studio.stations,
       activeModeFootprint,
       hoverTile,
       movingStationId ?? undefined,
     );
-  }, [hoverTile, activeModeFootprint, tierDef.gridSize, state.studio.stations, movingStationId]);
+  }, [hoverTile, activeModeFootprint, tierDef.gridSize, studio.stations, movingStationId]);
 
   const occupiedCells = useMemo(() => {
     const map = new Map<string, StudioStation>();
-    for (const st of state.studio.stations) {
+    for (const st of studio.stations) {
       const foot = STATION_DEFS[st.type].footprint;
       for (let dy = 0; dy < foot.h; dy++) {
         for (let dx = 0; dx < foot.w; dx++) {
@@ -116,19 +136,19 @@ export function StudioFloor({
       }
     }
     return map;
-  }, [state.studio.stations]);
+  }, [studio.stations]);
 
   const activeSessionByStation = useMemo(() => {
-    const map = new Map(state.training.active.map((s) => [s.stationId, s]));
+    const map = new Map(activeTraining.map((s) => [s.stationId, s]));
     return map;
-  }, [state.training.active]);
+  }, [activeTraining]);
 
   const activeMcIds = useMemo(
-    () => new Set(state.training.active.map((s) => s.mcId)),
-    [state.training.active],
+    () => new Set(activeTraining.map((s) => s.mcId)),
+    [activeTraining],
   );
 
-  const occupancyKey = Array.from(occupiedCells.keys()).sort().join('|');
+  const occupancyKey = useMemo(() => Array.from(occupiedCells.keys()).sort().join('|'), [occupiedCells]);
   const openTiles = useMemo(() => {
     const occupied = new Set(occupancyKey.split('|'));
     const tiles: GridPoint[] = [];
@@ -145,7 +165,7 @@ export function StudioFloor({
     : movingStationId
       ? 'Choose an open destination for this station'
       : t('floorHint');
-  const guideStation = state.studio.stations.find((station) => station.type === 'writing_desk') ?? state.studio.stations[0];
+  const guideStation = studio.stations.find((station) => station.type === 'writing_desk') ?? studio.stations[0];
   const buttonPosition = ({ x, y }: GridPoint) => {
     const station = occupiedCells.get(`${x},${y}`);
     return station && station.id !== movingStationId ? station.position : { x, y };
@@ -174,12 +194,12 @@ export function StudioFloor({
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-column="${next.x}"][data-row="${next.y}"]`)?.focus();
   };
 
-  const movingStation = state.studio.stations.find((station) => station.id === movingStationId);
+  const movingStation = studio.stations.find((station) => station.id === movingStationId);
 
   const renderStation = (station: StudioStation, moving = false) => {
     const def = STATION_DEFS[station.type];
     const session = activeSessionByStation.get(station.id);
-    const trainingMc = session ? getMcById(state, session.mcId) : undefined;
+    const trainingMc = session ? mcs[session.mcId] : undefined;
     const drill = session ? DRILLS_BY_ID[session.drillId] : undefined;
     const isSelected = station.id === selectedStationId;
     const { x, y } = station.position;
@@ -190,7 +210,7 @@ export function StudioFloor({
           Math.min(
             100,
             Math.round(
-              ((state.clock.totalTicks - session.startTick) /
+              ((tick - session.startTick) /
                 Math.max(1, session.endTick - session.startTick)) *
                 100,
             ),
@@ -250,7 +270,7 @@ export function StudioFloor({
             {tierDef.name}
           </span>
           <Badge variant="teal">
-            {state.studio.stations.length}/{tierDef.maxStations} Stations
+            {studio.stations.length}/{tierDef.maxStations} Stations
           </Badge>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
@@ -269,9 +289,9 @@ export function StudioFloor({
         <span className="studio-wall-panel" />
         {peakViews >= 100000 && <span className={'play-plaque ' + (peakViews >= 1000000 ? 'million' : '')}><i />{peakViews >= 1000000 ? '1M' : '100K'}</span>}
         <b className="wall-poster">FLIP<br />TOP</b>
-        <span className="studio-window" style={{backgroundImage: `linear-gradient(90deg, transparent 48%, var(--frame) 48% 51%, transparent 51%), linear-gradient(125deg, transparent 42%, #fff4bd88 42% 49%, transparent 49%), url(${KEY_ART.studioCover})`}} />
-        {state.studio.tier > 1 && <b className="wall-poster poster-rival">DOS<br />POR DOS</b>}
-        {state.tournaments.trophies.slice(0, 3).map((_, i) => <span className="mic-plaque" key={i}><Mic size={18} /></span>)}
+        <span className="studio-window" style={{backgroundImage: `linear-gradient(90deg, transparent 48%, var(--frame) 48% 51%, transparent 51%), linear-gradient(125deg, transparent 42%, #fff4bd88 42% 49%, transparent 49%), url(${KEY_ART.studioCoverSmall})`}} />
+        {studio.tier > 1 && <b className="wall-poster poster-rival">DOS<br />POR DOS</b>}
+        {Array.from({ length: trophyCount }, (_, i) => <span className="mic-plaque" key={i}><Mic size={18} /></span>)}
         <span className="studio-wall-panel" />
       </div>
 
@@ -333,13 +353,13 @@ export function StudioFloor({
           {movingStation && renderStation(movingStation, true)}
 
           {/* Idle Wandering MCs */}
-          {state.rosterOrder.filter(id => !activeMcIds.has(id)).slice(0, openTiles.length).map((id, i) => {
-            const mc = getMcById(state, id);
+          {rosterOrder.filter(id => !activeMcIds.has(id)).slice(0, openTiles.length).map((id, i) => {
+            const mc = mcs[id];
             return mc && <Walker key={id} name={mc.stageName} line={MOOD_LINE[mc.mood]}
               interactive={!pendingBuildType && !movingStationId} talking={talkingTo === id}
               onTalk={() => setTalkingTo(talkingTo === id ? null : id)} onDossier={() => dossier.open?.(id)}
               appearance={mc.appearance} tiles={openTiles} index={i}
-              w={w} h={h} paused={state.clock.paused || mc.restWeeks > 0 || talkingTo === id || state.settings.reducedMotion} />;
+              w={w} h={h} paused={walkersPaused || mc.restWeeks > 0 || talkingTo === id} />;
           })}
         </div>
       </div>
@@ -347,9 +367,9 @@ export function StudioFloor({
       {/* Hired Staff Strip along bottom of studio */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-card px-3 py-2 text-sm">
         <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-          {state.rosterOrder.length} {state.rosterOrder.length === 1 ? 'MC' : 'MCs'}
-          {state.studio.staff.length > 0 && (
-            state.studio.staff.map((st) => (
+          {rosterOrder.length} {rosterOrder.length === 1 ? 'MC' : 'MCs'}
+          {studio.staff.length > 0 && (
+            studio.staff.map((st) => (
               <span
                 key={st.id}
                 className="inline-flex items-center gap-1.5 rounded border border-border bg-card px-2 py-0.5"
@@ -362,12 +382,12 @@ export function StudioFloor({
           )}
         </div>
         <span className="text-sm text-muted-foreground tabular-nums">
-          {state.training.active.length} active drill{state.training.active.length === 1 ? '' : 's'}
+          {activeTraining.length} active drill{activeTraining.length === 1 ? '' : 's'}
         </span>
       </div>
     </div>
   );
-}
+});
 
 function Walker({ appearance, tiles, index, w, h, paused, name, line, interactive, talking, onTalk, onDossier }: {
   name: string; line: string; interactive: boolean; talking: boolean; onTalk: () => void; onDossier: () => void;
@@ -375,6 +395,7 @@ function Walker({ appearance, tiles, index, w, h, paused, name, line, interactiv
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const position = useRef<GridPoint | null>(null);
+  const motion = useMotionAllowed();
   const [walking, setWalking] = useState(false);
   const [facing, setFacing] = useState<'left' | 'right'>('right');
   useEffect(() => {
@@ -384,43 +405,54 @@ function Walker({ appearance, tiles, index, w, h, paused, name, line, interactiv
     let from = tiles.find(p => p.x === position.current?.x && p.y === position.current?.y)
       ?? tiles[(index + Math.floor(tiles.length / 2)) % tiles.length]!;
     let to = from;
-    const draw = (x: number, y: number) => {
-      el.dataset.nearLeft = String(x < 1);
-      el.dataset.nearRight = String(x >= w - 1.5);
-      el.dataset.nearTop = String(y < 1.6);
-      el.style.left = (100 * x / w) + '%';
-      el.style.top = (100 * y / h) + '%';
-      el.style.zIndex = String(Math.round((y + 1) * 100) + 1);
+    const move = ({ x, y }: GridPoint) => {
+      el.style.transform = `translate(${100 * x}%, ${100 * y}%)`;
     };
-    draw(from.x, from.y);
+    const setTilePosition = (tile: GridPoint) => {
+      position.current = tile;
+      el.style.zIndex = String((tile.y + 1) * 100 + 1);
+      el.dataset.nearLeft = String(tile.x < 1);
+      el.dataset.nearRight = String(tile.x >= w - 1.5);
+      el.dataset.nearTop = String(tile.y < 1.6);
+    };
+    move(from);
+    setTilePosition(from);
     setWalking(false);
-    if (paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    let start = performance.now() + rng.int(300, 1400);
-    let handle = 0;
-    const step = (now: number) => {
-      if (now >= start) {
-        if (from === to) {
-          const next = tiles.filter(p => Math.abs(p.x - from.x) + Math.abs(p.y - from.y) === 1);
-          if (!next.length) return;
-          to = next[rng.int(0, next.length - 1)]!;
-          if (to.x !== from.x) setFacing(to.x < from.x ? 'left' : 'right');
-          setWalking(true);
-        }
-        const t = Math.min(1, (now - start) / 1400);
-        draw(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-        position.current = t < 0.5 ? from : to;
-        if (t === 1) {
-          from = to;
-          start = now + rng.int(400, 1800);
-          setWalking(false);
-        }
-      }
-      handle = requestAnimationFrame(step);
+    if (paused || !motion) return;
+    let startedAt: number | undefined;
+    let timer = 0;
+
+    const finishWalk = () => {
+      if (document.hidden) return;
+      from = to;
+      setTilePosition(from);
+      startedAt = undefined;
+      setWalking(false);
+      timer = window.setTimeout(beginWalk, rng.int(400, 1800));
     };
-    handle = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(handle);
-  }, [tiles, index, w, h, appearance.seed, paused]);
-  return <div className="studio-wanderer" ref={ref} style={{width: 100 / w + '%', height: 100 / h + '%'}}>
+    const beginWalk = () => {
+      if (document.hidden) return;
+      const neighbors = tiles.filter(p => Math.abs(p.x - from.x) + Math.abs(p.y - from.y) === 1);
+      if (!neighbors.length) return;
+      to = neighbors[rng.int(0, neighbors.length - 1)]!;
+      if (to.x !== from.x) setFacing(to.x < from.x ? 'left' : 'right');
+      if (to.y < from.y) el.style.zIndex = String((to.y + 1) * 100 + 1);
+      setWalking(true);
+      startedAt = performance.now();
+      el.style.transition = `transform ${WALK_DURATION_MS}ms linear`;
+      move(to);
+      timer = window.setTimeout(finishWalk, WALK_DURATION_MS);
+    };
+    timer = window.setTimeout(beginWalk, rng.int(300, 1400));
+    return () => {
+      window.clearTimeout(timer);
+      el.style.removeProperty('transition');
+      if (startedAt !== undefined && performance.now() - startedAt >= WALK_DURATION_MS / 2) {
+        position.current = to;
+      }
+    };
+  }, [tiles, index, w, h, appearance.seed, paused, motion]);
+  return <div className="studio-wanderer" ref={ref} style={{ left: 0, top: 0, width: 100 / w + '%', height: 100 / h + '%' }}>
     {interactive && <button type="button" className="walker-hit" aria-expanded={talking} aria-label={'Talk to ' + name} onClick={onTalk} />}
     {interactive && talking && <span className="walker-chat"><strong>{name}</strong>{line}
       <button type="button" onClick={onDossier}>Open Dossier</button></span>}
@@ -429,7 +461,7 @@ function Walker({ appearance, tiles, index, w, h, paused, name, line, interactiv
 }
 
 // Lay staggered boards in room coordinates so build cells remain invisible during play.
-function Floorboards({w, h}: {w: number; h: number}) {
+const Floorboards = memo(function Floorboards({w, h}: {w: number; h: number}) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = ref.current?.getContext('2d');
@@ -456,4 +488,4 @@ function Floorboards({w, h}: {w: number; h: number}) {
     }
   }, [w,h]);
   return <canvas ref={ref} width={w * 48} height={h * 40} aria-hidden="true" className="room-boards pixel" />;
-}
+});

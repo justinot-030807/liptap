@@ -14,7 +14,7 @@ The title opens on a sunny barangay recording studio. The game uses the cream pa
 | Rival, danger and pause | `--crimson` | `#a8322e` |
 | Studio floor | `--wood` | `#e9b970` |
 
-Silkscreen is reserved for the logo and short arena callouts. Pixelify Sans is used for page titles, navigation, controls, and MC names. Use Atkinson Hyperlegible Next for instructions, lyrics, and descriptions. Colors and type tokens live in `src/index.css`.
+Silkscreen is reserved for the logo and short arena callouts. Pixelify Sans is used for page titles, navigation, controls, and MC names. Use Atkinson Hyperlegible Next for instructions, lyrics, and descriptions. The title and gameplay styles share the color and type tokens in `src/theme.css`.
 
 ## Layout and interaction
 

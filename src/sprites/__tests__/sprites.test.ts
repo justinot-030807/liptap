@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   EMOTE_FILES,
 
@@ -23,11 +25,14 @@ import type { McAnimState } from '@/types/media';
 
 describe('Sprite & Asset Integrity', () => {
   it('exports all required sprite React components', () => {
-    expect(typeof McSprite).toBe('function');
-    expect(typeof StationSprite).toBe('function');
-    expect(typeof VenueBackdrop).toBe('function');
-    expect(typeof TrophySprite).toBe('function');
-    expect(typeof EmoteSprite).toBe('function');
+    const sprites = [
+      createElement(McSprite, { appearance: MC_POOL[0]!.appearance }),
+      createElement(StationSprite, { type: 'writing_desk' }),
+      createElement(VenueBackdrop, { backdrop: 'court' }),
+      createElement(TrophySprite, { sprite: 'plaque' }),
+      createElement(EmoteSprite, { kind: 'bars' }),
+    ];
+    for (const sprite of sprites) expect(renderToStaticMarkup(sprite)).toMatch(/<(canvas|img)\b/);
   });
 
   it('renders deterministic 32x40 pixel grids with 1px dark outlines for all MC_POOL templates', () => {

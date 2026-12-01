@@ -34,10 +34,10 @@ class ListErrorBoundary extends Component<{ children: ReactNode; error: string }
   }
 }
 
-export function ListBoundary({ children, error }: { children: ReactNode; error: string }) {
+export function ListBoundary({ children, error, fallback }: { children: ReactNode; error: string; fallback?: ReactNode }) {
   return (
     <ListErrorBoundary error={error}>
-      <Suspense fallback={<ListFeedback kind="loading" />}>{children}</Suspense>
+      <Suspense fallback={fallback ?? <ListFeedback kind="loading" />}>{children}</Suspense>
     </ListErrorBoundary>
   );
 }

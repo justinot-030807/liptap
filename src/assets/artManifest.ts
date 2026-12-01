@@ -199,6 +199,7 @@ export function uiBorderImageStyle(
 /** Key promotional & atmospheric cover illustrations under `public/assets/art/`. */
 export const KEY_ART = {
   studioCover: assetUrl('assets/art/barangay-studio.webp'),
+  studioCoverSmall: assetUrl('pwa/studio-cover-small.webp'),
   nightCourt: assetUrl('assets/art/barangay-night.webp'),
 } as const;
 

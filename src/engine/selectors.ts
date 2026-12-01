@@ -65,7 +65,7 @@ export function getEffectiveStats(mc: MC, state?: GameState): CoreStats {
  * Compute effective hidden stats for an MC (chokeRisk, crowdAppeal, clout)
  * incorporating trait and equipped gear bonuses.
  */
-export function getEffectiveHidden(mc: MC, state?: GameState): HiddenStats {
+export function getEffectiveHidden(mc: MC, state?: Pick<GameState, 'inventory'>): HiddenStats {
   const out: HiddenStats = { ...mc.hidden };
 
   for (const traitId of mc.traits) {
@@ -120,23 +120,20 @@ export function getStationUpgradeCost(station: StudioStation): number | null {
  * Tournaments the player's label & roster currently qualify for
  * (meeting `minLabelFame`, roster size for format, and `minClout`).
  */
-export function getEligibleTournaments(state: GameState): TournamentDef[] {
+export function getEligibleTournaments(
+  state: Pick<GameState, 'mcs' | 'rosterOrder' | 'studio' | 'inventory'>,
+): TournamentDef[] {
   const signedMcs = state.rosterOrder
     .map((id) => state.mcs[id])
     .filter((m): m is MC => Boolean(m && m.status === 'signed'));
-
+  const clouts = signedMcs.map((mc) => getEffectiveHidden(mc, state).clout).sort((a, b) => b - a);
+  const topClout = clouts[0] ?? 0;
+  const topPairAverage = (topClout + (clouts[1] ?? 0)) / 2;
   return TOURNAMENTS.filter((t) => {
     if (state.studio.labelFame < t.minLabelFame) return false;
-    const needed = t.format === '2v2' ? 2 : 1;
-    if (signedMcs.length < needed) return false;
-    if (t.format === '1v1') {
-      return signedMcs.some((m) => getEffectiveHidden(m, state).clout >= t.minClout);
-    }
-    const sortedClouts = signedMcs
-      .map((m) => getEffectiveHidden(m, state).clout)
-      .sort((a, b) => b - a);
-    const topPairAvg = ((sortedClouts[0] ?? 0) + (sortedClouts[1] ?? 0)) / 2;
-    return topPairAvg >= t.minClout;
+    return t.format === '2v2'
+      ? clouts.length >= 2 && topPairAverage >= t.minClout
+      : clouts.length >= 1 && topClout >= t.minClout;
   });
 }
 

@@ -1,0 +1,21 @@
+{
+  "browser": "Chrome/158.0.8127.88",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "initialJavaScript": {
+    "bytes": 294218,
+    "gzipBytes": 94132
+  },
+  "installabilityErrors": [],
+  "offlineShortcuts": true,
+  "studio": {
+    "durationMs": 60015,
+    "speed": 3,
+    "ticks": 200,
+    "hiddenTicks": 0,
+    "longTasks": [],
+    "longFrames": []
+  }
+}

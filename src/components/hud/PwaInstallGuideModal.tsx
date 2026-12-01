@@ -1,5 +1,6 @@
 import { Smartphone, Share, MoreVertical, Download } from 'lucide-react';
-import { Modal, Button } from '@/components/ui';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
 
 export function PwaInstallGuideModal({
   open,

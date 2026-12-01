@@ -73,7 +73,7 @@ it('keeps the context locked until a trusted activation and mixes scenes, crowd,
   vi.stubGlobal('AudioContext', AudioContext);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
   const listen = vi.spyOn(window, 'addEventListener');
-  const { audioEngine, bindAudioGestures } = await import('@/audio');
+  const { audioEngine, bindAudioGestures } = await import('@/audio/audioEngine');
   const { getAudioBus } = await import('../context');
   const { crowdLevel } = await import('../ambienceEngine');
   const detach = bindAudioGestures();
@@ -143,7 +143,7 @@ it('gates punchline, choke, and win vibration on touch, the preference, and visi
   vi.stubGlobal('navigator', { vibrate, maxTouchPoints: 1 });
   vi.stubGlobal('matchMedia', media);
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-  const { audioEngine } = await import('@/audio');
+  const { audioEngine } = await import('@/audio/audioEngine');
   audioEngine.applyPreferences({ haptics: true });
   audioEngine.playBattleCue('punchline', 0.9);
   audioEngine.playBattleCue('choke', 0.7);

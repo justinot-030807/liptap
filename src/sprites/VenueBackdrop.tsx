@@ -1,3 +1,4 @@
+import { useMotionAllowed } from '@/lib/pageActivity';
 import { useEffect, useRef, useState } from 'react';
 import { useRoomImage, venueArt } from './roomArt';
 import { createRng } from '@/lib/rng';
@@ -363,6 +364,7 @@ export function VenueBackdrop({
 }: VenueBackdropProps & { reducedMotion?: boolean; paused?: boolean; impact?: string }) {
   const art = useRoomImage(venueArt(backdrop), import.meta.env.BASE_URL + 'assets/art/barangay-night.webp');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const motion = useMotionAllowed() && !reducedMotion;
 
   const [aspect, setAspect] = useState(2);
   useEffect(() => {
@@ -377,17 +379,19 @@ export function VenueBackdrop({
   const [crowdFrame, setCrowdFrame] = useState(0);
   const [burst, setBurst] = useState(0);
   useEffect(() => {
-    if (reducedMotion || paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(() => setCrowdFrame(f => (f + 1) % 240), 420 - Math.abs(hype) * 2);
+    if (!motion || paused) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setCrowdFrame(f => (f + 1) % 240);
+    }, 420 - Math.abs(hype) * 2);
     return () => clearInterval(timer);
-  }, [hype, reducedMotion, paused]);
+  }, [hype, motion, paused]);
   useEffect(() => {
     if (!impact) { setBurst(0); return; }
-    if (reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (!motion) { setBurst(0); return; }
     setBurst(1);
     const timers = [2, 3, 0].map((value, i) => window.setTimeout(() => setBurst(value), 70 * (i + 1)));
     return () => { timers.forEach(clearTimeout); };
-  }, [impact, reducedMotion]);
+  }, [impact, motion]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -398,7 +402,7 @@ export function VenueBackdrop({
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-    const beat = reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : Math.floor(beatPhase);
+    const beat = motion ? Math.floor(beatPhase) : 0;
 
     if (art) {
       const scale = Math.max(canvas.width / art.width, canvas.height / art.height);
@@ -441,7 +445,7 @@ export function VenueBackdrop({
         drawPixelRect(ctx, x, y, i % 3 === 0 ? 3 : 1, 1, '#ffdf91');
       }
     }
-  }, [backdrop, hype, beatPhase, art, reducedMotion, crowdFrame, burst, aspect]);
+  }, [backdrop, hype, beatPhase, art, motion, crowdFrame, burst, aspect]);
 
   return (
     <canvas

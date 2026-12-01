@@ -2,27 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Save, FolderOpen, Trash2, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useGame } from '@/engine';
 import { audioEngine } from '@/audio';
-import type { SaveSlotId, SaveSlotSummary } from '@/types/game';
-import { loadFromSlot } from '@/engine/persistence';
+import type { SaveSlotId } from '@/types/game';
+import { inspectSaveSlots } from '@/engine/persistence';
+import { SAVE_SLOTS } from '@/engine/saveKeys';
 import { formatPeso } from '@/lib/utils';
 import { Modal, Button, Badge } from '@/components/ui';
 import { formatGameDate, formatPlayTime } from '@/components/ui/gameLabels';
 import { useText } from '@/i18n';
 import { ContextTip } from '@/components/ui/ContextTip';
 import { ListFeedback } from '@/components/ui/ListFeedback';
-
-const SLOTS: SaveSlotId[] = ['auto', 'slot-1', 'slot-2', 'slot-3'];
-
-export function readSaveList(listSaves: () => SaveSlotSummary[]) {
-  const saves = listSaves();
-  const bySlot = new Map(saves.map((save) => [save.slotId, save]));
-  const broken = new Set(SLOTS.filter((id) => {
-    if (bySlot.has(id)) return false;
-    const result = loadFromSlot(id);
-    return !result.ok && result.code !== 'not_found';
-  }));
-  return { saves, bySlot, broken };
-}
+import { downloadSave, saveFileAccept } from '@/lib/saveDownload';
 
 export interface SaveLoadModalProps {
   open: boolean;
@@ -38,9 +27,10 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [refreshTick, setRefreshTick] = useState(0);
-  const [slots, setSlots] = useState<ReturnType<typeof readSaveList> | null>(null);
+  const [slots, setSlots] = useState<ReturnType<typeof inspectSaveSlots> | null>(null);
   const [listError, setListError] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -54,7 +44,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
     }
     const timer = window.setTimeout(() => {
       try {
-        setSlots(readSaveList(actions.listSaves));
+        setSlots(inspectSaveSlots());
         setListError(false);
       } catch {
         setListError(true);
@@ -97,28 +87,27 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!state) return;
     audioEngine.playSfx('click');
-    const payload = actions.exportSave();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
     const slug = state.studio.labelName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'label';
-    a.href = url;
-    a.download = `liptap-${slug}-y${state.clock.date.year}m${state.clock.date.month}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setFeedback({ ok: true, text: 'Exported JSON save file.' });
+    const filename = `liptap-${slug}-y${state.clock.date.year}m${state.clock.date.month}.liptap`;
+    setExporting(true);
+    try {
+      await downloadSave(filename, JSON.stringify(actions.exportSave(), null, 2));
+      setFeedback({ ok: true, text: 'Exported .liptap save file.' });
+    } catch {
+      setFeedback({ ok: false, text: 'The .liptap export did not finish. Try again.' });
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleImportFile = async (file: File | undefined) => {
     if (!file) return;
     setImporting(true);
     try {
-      const text = await file.text();
-      const parsed: unknown = JSON.parse(text);
-      const res = actions.importSave(parsed);
+      const res = actions.importSave(await file.text());
       if (res.ok) {
         audioEngine.playSfx('great');
         setFeedback({ ok: true, text: 'Imported save file.' });
@@ -127,7 +116,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
         setFeedback({ ok: false, text: res.message });
       }
     } catch {
-      setFeedback({ ok: false, text: 'Invalid JSON file. Choose a valid LIPTAP save export.' });
+      setFeedback({ ok: false, text: 'Could not read that file. Choose a LIPTAP save export.' });
     } finally {
       setImporting(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -139,15 +128,15 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
       open={open}
       onClose={onClose}
       title={t('saves')}
-      description="Manage local browser slots or back up your label as JSON."
+      description="Manage local save slots or back up your label as a .liptap file."
       size="lg"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {!loadOnly && state && (
-              <Button variant="secondary" size="sm" onClick={handleExport}>
+              <Button variant="secondary" size="sm" disabled={exporting} onClick={() => void handleExport()}>
                 <Download />
-                {t('exportSave')}
+                {exporting ? 'Exporting…' : t('exportSave')}
               </Button>
             )}
             <Button
@@ -165,7 +154,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
             <input
               ref={fileRef}
               type="file"
-              accept="application/json,.json"
+              accept={saveFileAccept()}
               className="hidden"
               onChange={(e) => void handleImportFile(e.target.files?.[0])}
             />
@@ -197,7 +186,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
         )}
 
         {slots && <div className="grid gap-2.5">
-          {SLOTS.map((id, index) => {
+          {SAVE_SLOTS.map((id, index) => {
             const summary = slots.bySlot.get(id);
             const corrupt = slots.broken.has(id);
             const isAuto = id === 'auto';
@@ -216,6 +205,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
                       <>
                         <Badge variant="gold">{summary.labelName}</Badge>
                         <Badge variant="muted">{formatGameDate(summary.date)}</Badge>
+                        {summary.recovered && <Badge variant="teal">Autosave backup</Badge>}
                       </>
                     ) : (
                       !corrupt && <Badge variant="outline">{t('empty')}</Badge>
@@ -237,24 +227,24 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
 
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {!loadOnly && state && !isAuto && (
-                    <Button variant="primary" size="xs" onClick={() => handleSave(id)}>
+                    <Button variant="primary" size="xs" className="min-h-11" onClick={() => handleSave(id)}>
                       <Save />
                       {t('save')}
                     </Button>
                   )}
                   {summary && (
-                    <Button variant="teal" size="xs" onClick={() => handleLoad(id)}>
+                    <Button variant="teal" size="xs" className="min-h-11" onClick={() => handleLoad(id)}>
                       <FolderOpen />
-                      {t('load')}
+                          {summary.recovered ? 'Restore backup' : t('load')}
                     </Button>
                   )}
                   {(summary || corrupt) &&
                     (confirmDelete === id ? (
                       <div className="flex items-center gap-1">
-                        <Button variant="destructive" size="xs" onClick={() => handleDelete(id)}>
+                        <Button variant="destructive" size="xs" className="min-h-11" onClick={() => handleDelete(id)}>
                           {t('confirm')}
                         </Button>
-                        <Button variant="ghost" size="xs" onClick={() => setConfirmDelete(null)}>
+                        <Button variant="ghost" size="xs" className="min-h-11" onClick={() => setConfirmDelete(null)}>
                           {t('cancel')}
                         </Button>
                       </div>
@@ -262,6 +252,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
                       <Button
                         variant="ghost"
                         size="xs"
+                        className="min-h-11 min-w-11"
                         aria-label={`Delete ${label}`}
                         onClick={() => setConfirmDelete(id)}
                       >

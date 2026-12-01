@@ -170,14 +170,21 @@ export class LookaheadBeatSequencer {
   private timerId: number | null = null;
   private beatTimeoutIds = new Set<number>();
   private stepIndex = 0;
-  private beatCount = 0;
   private nextStepTime = 0;
   private vinyl: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
   private output: GainNode | null = null;
   private fadeOutTimer: number | null = null;
   private fadeStartedAt = 0;
 
-  constructor(private readonly loop: BeatLoop, private onBeat?: (beatIndex: number) => void) {}
+  constructor(
+    private readonly loop: BeatLoop,
+    private onBeat?: (beatIndex: number) => void,
+    private beatCount = 0,
+  ) {}
+
+  get nextBeat(): number {
+    return this.beatCount;
+  }
 
   start(bus: AudioBus | null): void {
     if (typeof window === 'undefined') return;
@@ -208,12 +215,13 @@ export class LookaheadBeatSequencer {
     if (typeof window === 'undefined') return;
     for (const id of this.beatTimeoutIds) window.clearTimeout(id);
     this.beatTimeoutIds.clear();
+    if (this.timerId !== null) window.clearInterval(this.timerId);
+    this.timerId = null;
     if (fade && this.output && this.fadeOutTimer === null) {
       fadeOut(this.output, this.fadeStartedAt);
       this.fadeOutTimer = window.setTimeout(() => this.stop(false), CROSSFADE_SECONDS * 1000);
       return;
     }
-    if (this.timerId !== null) window.clearInterval(this.timerId);
     if (this.fadeOutTimer !== null) window.clearTimeout(this.fadeOutTimer);
     this.vinyl?.source.stop();
     this.vinyl?.source.disconnect();

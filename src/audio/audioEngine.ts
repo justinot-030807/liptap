@@ -8,6 +8,7 @@ import {
 } from './context';
 import { getAudioPreferences, playHaptic, updateAudioPreferences, type AudioPreferences } from './preferences';
 import { preloadSfxAssets, triggerSfx } from './sfxEngine';
+import { onAudioGesture } from './audioContext';
 
 type Venue = VenueDef['backdrop'];
 type BeatCallback = (beatIndex: number) => void;
@@ -25,6 +26,7 @@ let battle: BattleAudioScene | null = null;
 let manual: { loop: BeatLoop; onBeat?: BeatCallback } | null = null;
 let manualStarts = 0;
 let currentTrack: { key: string; sequencer: LookaheadBeatSequencer } | null = null;
+let pausedPulse: { key: string; next: number } | undefined;
 let currentAmbience: { venue: Venue; bed: ReturnType<typeof startVenueAmbience> } | null = null;
 let crowdHype = 0;
 let preloaded = false;
@@ -32,6 +34,20 @@ const previewUntil = new Map<AudioChannel, number>();
 let statStepCounter = 0;
 
 function syncScene(): void {
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (hidden) {
+    if (currentTrack) {
+      const { key, sequencer } = currentTrack;
+      pausedPulse = { key, next: sequencer.nextBeat };
+      sequencer.stop(false);
+    }
+    currentTrack = null;
+    if (getAudioPreferences().muteInBackground) {
+      currentAmbience?.bed.stop();
+      currentAmbience = null;
+    }
+    return;
+  }
   const unlockedBus = getAudioBus();
   const bus = unlockedBus?.ctx.state === 'running' ? unlockedBus : null;
   const activeBattle = battle?.music === 'battle' ? battle : null;
@@ -46,10 +62,12 @@ function syncScene(): void {
     currentTrack?.sequencer.stop(true);
     currentTrack = null;
     if (trackKey && loop) {
-      const sequencer = new LookaheadBeatSequencer(loop, pulse);
+      const firstBeat = pausedPulse?.key === trackKey ? pausedPulse.next : 0;
+      const sequencer = new LookaheadBeatSequencer(loop, pulse, firstBeat);
       currentTrack = { key: trackKey, sequencer };
       sequencer.start(bus);
     }
+    pausedPulse = undefined;
   }
 
   const venue = battle?.venue ?? null;
@@ -69,28 +87,18 @@ function refreshBackgroundMute(): void {
 
 /** Attach once for the app. Keep the listeners so interrupted contexts can resume on later input. */
 export function bindAudioGestures(): () => void {
-  const onGesture = (event: PointerEvent | KeyboardEvent) => {
-    if (!event.isTrusted || getAudioBus()?.ctx.state === 'running') return;
-    if (event.type === 'keydown') {
-      const key = event as KeyboardEvent;
-      if (key.altKey || key.ctrlKey || key.metaKey || key.key === 'Escape') return;
-    } else {
-      const pointer = event as PointerEvent;
-      const activates = pointer.pointerType === 'mouse' ? 'pointerdown' : 'pointerup';
-      if (!pointer.isPrimary || event.type !== activates || pointer.button !== 0) return;
-    }
-    void audioEngine.unlock();
+  const unbind = onAudioGesture(() => {
+    if (getAudioBus()?.ctx.state !== 'running') void audioEngine.unlock();
+  });
+  const onVisibility = () => {
+    refreshBackgroundMute();
+    syncScene();
   };
-  window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
-  window.addEventListener('pointerup', onGesture, { capture: true, passive: true });
-  window.addEventListener('keydown', onGesture, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', refreshBackgroundMute);
-  refreshBackgroundMute();
+  document.addEventListener('visibilitychange', onVisibility);
+  onVisibility();
   return () => {
-    window.removeEventListener('pointerdown', onGesture, true);
-    window.removeEventListener('pointerup', onGesture, true);
-    window.removeEventListener('keydown', onGesture, true);
-    document.removeEventListener('visibilitychange', refreshBackgroundMute);
+    unbind();
+    document.removeEventListener('visibilitychange', onVisibility);
   };
 }
 

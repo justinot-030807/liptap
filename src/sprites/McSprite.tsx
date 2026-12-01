@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
+import { useMotionAllowed } from '@/lib/pageActivity';
 import type { McSpriteProps } from '@/types/media';
 import {
   MC_GRID_H,
@@ -22,7 +23,7 @@ const FRAME_MS: Record<NonNullable<McSpriteProps['anim']>, number> = {
  * 7-layer deterministic Canvas 2D pixel-art chibi MC renderer (32x40 logical px).
  * Renders every field of `MC['appearance']` with crisp integer scaling.
  */
-export function McSprite({
+export const McSprite = memo(function McSprite({
   appearance,
   anim = 'idle',
   scale = 3,
@@ -35,23 +36,7 @@ export function McSprite({
   const safeScale = Math.max(1, Math.round(scale));
   const width = MC_GRID_W * safeScale;
   const height = MC_GRID_H * safeScale;
-
-  // Stagger initial animation frame deterministically per MC seed
-  const [frame, setFrame] = useState<number>(() => Math.abs(appearance.seed) % getMcFrameCount(anim));
-
-  useEffect(() => {
-    setFrame(Math.abs(appearance.seed) % getMcFrameCount(anim));
-    if (typeof window === 'undefined') return;
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
-
-    const count = getMcFrameCount(anim);
-    const interval = window.setInterval(() => {
-      setFrame((prev) => (prev + 1) % count);
-    }, FRAME_MS[anim]);
-
-    return () => window.clearInterval(interval);
-  }, [anim, appearance.seed]);
+  const motion = useMotionAllowed();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -59,10 +44,13 @@ export function McSprite({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const grid = buildMcSpriteGrid(appearance, anim, frame, station);
-    const cacheKey = getMcFrameKey(appearance, anim, frame, station);
-    paintGridToContext(ctx, grid, safeScale, cacheKey, facing === 'left');
-    if (shadow) {
+    const count = getMcFrameCount(anim);
+    let frame = Math.abs(appearance.seed) % count;
+    const draw = () => {
+      const grid = buildMcSpriteGrid(appearance, anim, frame, station);
+      const cacheKey = getMcFrameKey(appearance, anim, frame, station);
+      paintGridToContext(ctx, grid, safeScale, cacheKey, facing === 'left');
+      if (!shadow) return;
       ctx.save();
       ctx.globalCompositeOperation = 'destination-over';
       ctx.scale(safeScale, safeScale);
@@ -70,8 +58,16 @@ export function McSprite({
       ctx.fillRect(7, 37, 18, 1);
       ctx.fillRect(9, 36, 14, 3);
       ctx.restore();
-    }
-  }, [appearance, anim, frame, safeScale, facing, station, shadow]);
+    };
+    draw();
+    if (!motion || count < 2) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      frame = (frame + 1) % count;
+      draw();
+    }, FRAME_MS[anim]);
+    return () => window.clearInterval(timer);
+  }, [appearance, anim, motion, safeScale, facing, station, shadow]);
 
   return (
     <canvas
@@ -83,4 +79,4 @@ export function McSprite({
       style={{ width, height, imageRendering: 'pixelated' }}
     />
   );
-}
+});

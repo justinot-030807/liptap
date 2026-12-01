@@ -1,10 +1,17 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllSaves, useGame } from '@/engine';
 import { SAVE_VERSION } from '@/types/game';
+import { cancelAutosave, flushAutosave } from '@/engine/autosave';
+import { AUTOSAVE_ROTATIONS_KEY, slotKey } from '@/engine/saveKeys';
 
 describe('save, load, delete, export & import persistence', () => {
   beforeEach(() => {
     clearAllSaves();
+  });
+  afterEach(() => {
+    cancelAutosave();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('saves, lists, loads, and deletes save slots cleanly', () => {
@@ -115,5 +122,73 @@ describe('save, load, delete, export & import persistence', () => {
       state: { ...file.state, training: { ...file.state.training, active: null } },
     };
     expect(actions.importSave(malformed).ok).toBe(false);
+  });
+
+  it('retains the latest three autosave backups and restores the newest valid one', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Backup Records',
+      starterMcId: 'mc-kid-bagyo',
+      difficulty: 'standard',
+      seed: 12,
+    });
+    for (let i = 0; i < 4; i++) {
+      actions.tick();
+      expect(actions.save('auto').ok).toBe(true);
+    }
+    const rotations = JSON.parse(storage.get(AUTOSAVE_ROTATIONS_KEY)!) as string[];
+    expect(rotations.map((backup) => JSON.parse(backup).state.clock.totalTicks)).toEqual([3, 2, 1]);
+
+    storage.set(slotKey('auto'), '{damaged');
+    expect(actions.listSaves()).toEqual([expect.objectContaining({ recovered: true })]);
+    expect(actions.load('auto').ok).toBe(true);
+    expect(useGame.getState().state?.clock.totalTicks).toBe(3);
+    expect(actions.listSaves()[0]?.recovered).toBeUndefined();
+
+    storage.set(slotKey('auto'), '{damaged again');
+    storage.set(AUTOSAVE_ROTATIONS_KEY, JSON.stringify(['damaged', ...rotations.slice(1)]));
+    expect(actions.load('auto').ok).toBe(true);
+    expect(useGame.getState().state?.clock.totalTicks).toBe(2);
+    expect(actions.deleteSave('auto').ok).toBe(true);
+    expect(actions.load('auto')).toMatchObject({ ok: false, code: 'not_found' });
+  });
+
+  it('coalesces changes, flushes the latest tick, and clears the queue on load', () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Throttle Records',
+      starterMcId: 'mc-kid-bagyo',
+      difficulty: 'standard',
+      seed: 21,
+    });
+    const saved = () => JSON.parse(storage.get(slotKey('auto'))!);
+    actions.setSpeed(2);
+    actions.setSpeed(3);
+    actions.tick(3);
+    vi.advanceTimersByTime(4_999);
+    expect(saved().state.clock.totalTicks).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(saved().state.clock).toMatchObject({ totalTicks: 3, speed: 3 });
+    actions.tick();
+    expect(flushAutosave()?.ok).toBe(true);
+    expect(saved().state.clock.totalTicks).toBe(4);
+    actions.setSpeed(1);
+    expect(actions.load('auto').ok).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    expect(saved().state.clock.speed).toBe(3);
   });
 });

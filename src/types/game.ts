@@ -1263,6 +1263,8 @@ export interface SaveSlotSummary {
   labelFame: number;
   rosterSize: number;
   playTimeSeconds: number;
+  /** Set by the load menu when this summary comes from an autosave backup. */
+  recovered?: boolean;
 }
 
 /** Format written by "Export save" / read by "Import save". */

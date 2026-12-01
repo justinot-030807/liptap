@@ -1,3 +1,4 @@
+import { usePageVisible } from '@/lib/pageActivity';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CAST_ART } from '@/assets/artManifest';
@@ -62,6 +63,7 @@ function findTarget(targets: readonly string[]) {
 
 export function TutorialGuide({ state }: { state: GameState }) {
   const t = useText();
+  const visible = usePageVisible();
   const { career, guide, finished } = useGuideSettings(state);
   const lesson = lessons[guide.step];
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
@@ -75,7 +77,10 @@ export function TutorialGuide({ state }: { state: GameState }) {
   }, [career, finished, guide.step, state]);
 
   useEffect(() => {
-    if (!lesson || guide.skipped || !window.requestAnimationFrame) return;
+    if (!visible || !lesson || guide.skipped || !window.requestAnimationFrame) return;
+    const view = window;
+    const page = document;
+    let disposed = false;
     let frame = 0;
     const targets = lesson.targets;
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(queue);
@@ -109,8 +114,9 @@ export function TutorialGuide({ state }: { state: GameState }) {
     }
 
     function queue() {
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(update);
+      if (disposed) return;
+      view.cancelAnimationFrame(frame);
+      if (!page.hidden) frame = view.requestAnimationFrame(update);
     }
 
     const observer = new MutationObserver(queue);
@@ -121,13 +127,14 @@ export function TutorialGuide({ state }: { state: GameState }) {
     window.addEventListener('scroll', queue, true);
     queue();
     return () => {
-      window.cancelAnimationFrame(frame);
+      disposed = true;
+      view.cancelAnimationFrame(frame);
       observer.disconnect();
       resize?.disconnect();
       window.removeEventListener('resize', queue);
       window.removeEventListener('scroll', queue, true);
     };
-  }, [lesson, guide.skipped]);
+  }, [lesson, guide.skipped, visible]);
 
   if (guide.skipped) return null;
 

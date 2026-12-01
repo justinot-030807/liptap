@@ -1,0 +1,119 @@
+/* Warm paint, bamboo, and jeepney enamel. Venue art owns its local lighting. */
+:root {
+  font-size: var(--interface-text-size, 100%);
+  color-scheme: light;
+  --radius: 0.5rem;
+  --background: #f8e7b8;
+  --foreground: #33251b;
+  --card: #fff9e9;
+  --card-foreground: var(--foreground);
+  --popover: #fff9e9;
+  --popover-foreground: var(--foreground);
+  --primary: #ffc052;
+  --primary-foreground: #3a260f;
+  --secondary: #f6dfaa;
+  --secondary-foreground: var(--foreground);
+  --muted: #f6e9cf;
+  --muted-foreground: #695338;
+  --accent: #f5d388;
+  --accent-foreground: var(--foreground);
+  --destructive: #a8322e;
+  --destructive-foreground: #fff9e9;
+  --border: #c5a16c;
+  --input: #a38154;
+  --ring: #006257;
+
+  --gold: #88460e;
+  --crimson: #a8322e;
+  --teal: #12645a;
+  --cream: #fff9e9;
+  --ink: #33251b;
+  --hype-a: #167c65;
+  --hype-b: #af422d;
+  --success: #38652f;
+  --warning: #8d4611;
+
+  --enamel: #12645a;
+  --enamel-light: #d8f0dc;
+  --frame: #715235;
+  --wood: #e9b970;
+  --wood-light: #f4cc8a;
+  --wood-seam: #be884d;
+
+  --chart-1: #a6531c;
+  --chart-2: #167c65;
+  --chart-3: #b84735;
+  --chart-4: #655062;
+  --chart-5: #496e30;
+
+  --sidebar: #e5f3de;
+  --sidebar-foreground: #17372b;
+  --sidebar-primary: var(--enamel);
+  --sidebar-primary-foreground: var(--cream);
+  --sidebar-accent: #cae9ce;
+  --sidebar-accent-foreground: #17372b;
+  --sidebar-border: #98b69b;
+  --sidebar-ring: var(--enamel);
+}
+
+@theme inline {
+  --font-sans: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
+  /* Pixel display face for titles, HUD labels, popups. */
+  --font-pixel: 'Silkscreen', 'Pixelify Sans', monospace;
+  /* Pixel-ish but readable at small sizes: stat numbers, names, buttons. */
+  --font-game: 'Pixelify Sans', 'Silkscreen', ui-sans-serif, sans-serif;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-gold: var(--gold);
+  --color-crimson: var(--crimson);
+  --color-teal: var(--teal);
+  --color-cream: var(--cream);
+  --color-ink: var(--ink);
+  --color-hype-a: var(--hype-a);
+  --color-hype-b: var(--hype-b);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}

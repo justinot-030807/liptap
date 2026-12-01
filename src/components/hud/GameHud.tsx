@@ -38,6 +38,7 @@ import { ProgressionUnlocks } from '@/components/tournament/ProgressionUnlocks';
 import { YearEndAwards } from '@/components/tournament/YearEndAwards';
 import { useDocumentPreferences, useText } from '@/i18n';
 import { TutorialGuide } from './TutorialGuide';
+import { usePageVisible } from '@/lib/pageActivity';
 
 export type HudTabId = 'studio' | 'roster' | 'battle' | 'tournament' | 'log';
 
@@ -77,6 +78,13 @@ export function GameHud({
 
   const pwa = usePwaInstall();
   const [floorMc, setFloorMc] = useState<string | null>(null);
+  const dossierNavigation = useMemo(() => ({
+    mcId: floorMc,
+    open: (id: string) => {
+      setFloorMc(id);
+      onTabChange('roster');
+    },
+  }), [floorMc, onTabChange]);
   const achievementQueue = useRef<{ careerId: string; ids: string[] }>({ careerId: '', ids: [] });
   useEffect(() => { if (activeTab !== 'roster') setFloorMc(null); }, [activeTab]);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -103,6 +111,7 @@ export function GameHud({
 
   // The career clock waits during battles and while the player is in a dialog.
   const hasCareer = Boolean(state);
+  const visible = usePageVisible();
   const paused = state?.clock.paused ?? true;
   const speed = state?.clock.speed ?? 0;
   const hasLiveBattle = Boolean(state?.battles.live);
@@ -116,7 +125,7 @@ export function GameHud({
   }, [careerKey]);
 
   useEffect(() => {
-    if (disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
+    if (!visible || disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
     const ms = TICK_INTERVAL_MS[speed];
     const timer = window.setInterval(() => {
       if (!document.hidden && !document.querySelector('dialog[open]')) {
@@ -124,7 +133,7 @@ export function GameHud({
       }
     }, ms);
     return () => window.clearInterval(timer);
-  }, [disableClockLoop, hasCareer, paused, speed, hasLiveBattle, dialogOpen]);
+  }, [visible, disableClockLoop, hasCareer, paused, speed, hasLiveBattle, dialogOpen]);
 
   // Drain engine feed events into floating Kairosoft alerts & audio SFX.
   useEffect(() => {
@@ -231,9 +240,12 @@ export function GameHud({
     });
   }, [feedLen, state, drainFeed, pushToast, hasCareerDialog, dialogOpen, hasLiveBattle]);
 
+  const { mcs, rosterOrder, studio, inventory } = state ?? {};
   const eligibleTourneyCount = useMemo(
-    () => (state ? getEligibleTournaments(state).length : 0),
-    [state],
+    () => (mcs && rosterOrder && studio && inventory
+      ? getEligibleTournaments({ mcs, rosterOrder, studio, inventory }).length
+      : 0),
+    [mcs, rosterOrder, studio, inventory],
   );
 
   if (!state) return null;
@@ -532,10 +544,7 @@ export function GameHud({
 
       {/* Main Content Workspace */}
       <main id="game-content" tabIndex={-1} className="game-content mx-auto w-full max-w-7xl flex-1 px-2.5 pt-3 sm:px-4 md:pb-8 md:pt-5">
-        <DossierNavigation.Provider value={{mcId: floorMc, open: id => {
-          setFloorMc(id);
-          onTabChange('roster');
-        }}}>
+        <DossierNavigation.Provider value={dossierNavigation}>
           <WeeklyEventDialog
             key={`${state.meta.saveId}:${state.meta.createdAt}`}
             blocked={hasLiveBattle || dialogOpen || hasCareerDialog}
