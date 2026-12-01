@@ -18,6 +18,7 @@ import type {
   BattleSetup,
   BattleTactic,
   BattleTimingInput,
+  ContentUnlock,
   GameSpeed,
   GameState,
   GearSlot,
@@ -57,12 +58,16 @@ export type GameFeedEvent =
   | { type: 'video_viral'; videoId: ID; views: number }
   | { type: 'battle_finished'; result: BattleResult }
   | { type: 'trophy'; trophyId: ID }
-  | { type: 'unlock'; what: 'venue' | 'tournament' | 'station' | 'gear' | 'tier'; id: ID }
+  | { type: 'unlock'; what: ContentUnlock['kind']; id: ID }
+  | { type: 'achievement'; id: ID }
   | { type: 'cash'; delta: number; reason: string };
 
 export interface GameActions {
   /* ---- lifecycle / clock ---- */
   newGame(opts: NewGameOptions): ActionResult;
+  startNewGamePlus(legacyMcId: ID): ActionResult;
+  dismissYearEndAwards(): ActionResult;
+  acknowledgeUnlocks(): ActionResult;
   /** Advance the simulation by N ticks (the UI's rAF/interval loop calls this). */
   tick(ticks?: number): void;
   setSpeed(speed: GameSpeed): void;

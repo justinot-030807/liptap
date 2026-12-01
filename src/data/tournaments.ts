@@ -1,4 +1,5 @@
 import type { BracketRoundName, BracketSize, TournamentDef } from '@/types/game';
+import { ISABUHAY_ID } from './balance';
 
 export const TOURNAMENTS: TournamentDef[] = [
   {
@@ -78,17 +79,17 @@ export const TOURNAMENTS: TournamentDef[] = [
     tagline: 'Bwelta! Ibalik ang apoy!',
   },
   {
-    id: 'tourney-isabuhay',
+    id: ISABUHAY_ID,
     name: 'Isabuhay Grand Championship',
-    description: 'Sixteen of the best, a full year of battles, one belt. Finals at the Big Dome.',
+    description: 'Sixteen of the best, four knockout rounds, one belt. Finals at the Big Dome.',
     tier: 'major',
     format: '1v1',
     bracketSize: 16,
     entryFee: 20000,
     prizes: { champion: 500000, runnerUp: 150000, semifinalist: 50000, quarterfinalist: 15000 },
     venueByRound: { round_of_16: 'venue-b-side', quarterfinals: 'venue-metrotent', semifinals: 'venue-cuneta-astrodome', finals: 'venue-araneta' },
-    minClout: 250,
-    minLabelFame: 600,
+    minClout: 320,
+    minLabelFame: 975,
     opensOn: { month: 10, week: 1 },
     weeksBetweenRounds: 2,
     cloutReward: { champion: 400, runnerUp: 150, perWin: 40 },

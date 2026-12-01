@@ -92,7 +92,7 @@ describe('LIPTAP starter data contracts', () => {
     }
     expect(STAFF_CANDIDATES.length).toBeGreaterThanOrEqual(4);
     expect(STUDIO_TIERS.length).toBe(5);
-    expect(SAVE_VERSION).toBe(3);
+    expect(SAVE_VERSION).toBe(4);
   });
 
   it('produces deterministic RNG sequences for identical seeds', () => {

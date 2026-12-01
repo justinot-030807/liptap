@@ -1,4 +1,4 @@
-import type { ID, Month, Mood, Personality, Range, StatDelta, TraitId } from '@/types/game';
+import type { ID, Month, Mood, Personality, Range, StatDelta, StudioTierLevel, TraitId } from '@/types/game';
 
 export interface WeeklyEventEffect {
   cash?: number;
@@ -25,6 +25,7 @@ export interface WeeklyEventDefinition {
   speech: string;
   weight: number;
   subject: 'label' | 'mc' | 'rivalry';
+  unlock?: { tier: StudioTierLevel; fame: number };
   trigger?: {
     fame?: Range;
     roster?: Range;
@@ -48,7 +49,38 @@ export const CALLOUT_EVENT: WeeklyEventDefinition = {
   ],
 };
 
+export const MILESTONE_EVENTS: readonly WeeklyEventDefinition[] = [
+  {
+    id: 'studio-live-session', title: 'Live from the Studio', weight: 5, subject: 'label',
+    unlock: { tier: 2, fame: 60 },
+    speech: 'A neighborhood radio crew wants to broadcast from the new studio.',
+    choices: [
+      { label: 'Host the broadcast', response: 'The whole barangay tuned in.', effect: { cash: 1800, fame: 8 } },
+      { label: 'Record a short spot', response: 'Your crew got a shout-out on the drive home.', effect: { fame: 3 } },
+    ],
+  },
+  {
+    id: 'festival-headliner', title: 'Festival Headliner', weight: 5, subject: 'mc',
+    unlock: { tier: 3, fame: 350 },
+    speech: 'The festival booker saved the closing slot for {mc}.',
+    choices: [
+      { label: 'Take the closing slot', response: '{mc} closed the night to a packed tent.', effect: { cash: 6800, fame: 14, energy: -12, clout: 16 } },
+      { label: 'Send a recorded verse', response: 'The DJ played it between sets.', effect: { cash: 1600, clout: 5 } },
+    ],
+  },
+  {
+    id: 'big-dome-broadcast', title: 'Big Dome Broadcast', weight: 6, subject: 'label',
+    unlock: { tier: 4, fame: 1500 },
+    speech: 'The national broadcast needs a studio partner for its Araneta battle special.',
+    choices: [
+      { label: 'Co-produce the special', response: 'Your label rolled across the closing credits.', effect: { cash: 20000, fame: 25 } },
+      { label: 'License a highlight reel', response: 'Your greatest rounds opened the broadcast.', effect: { cash: 8500, fame: 8 } },
+    ],
+  },
+];
+
 export const WEEKLY_EVENTS: readonly WeeklyEventDefinition[] = [
+  ...MILESTONE_EVENTS,
   {
     id: 'viral-diss', title: 'Viral diss track sa Facebook', weight: 4, subject: 'rivalry',
     speech: 'Naka-pin sa feed ang bagong diss ni {rival}. Isang buong verse ang para kay {mc}.',

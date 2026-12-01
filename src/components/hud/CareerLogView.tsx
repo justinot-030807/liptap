@@ -10,16 +10,112 @@ import {
   TrendingDown,
   Lock,
   ListOrdered,
+  Award,
+  Landmark,
 } from 'lucide-react';
 import { useGame, getMcById } from '@/engine';
+import { getAchievementProgress } from '@/engine/achievements';
 import { COMBOS, DRILLS_BY_ID, TOURNAMENTS, TRAITS } from '@/data';
+import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, YEAR_END_AWARDS } from '@/data/career';
 import { formatPeso, formatViews } from '@/lib/utils';
-import { TrophySprite } from '@/sprites';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, Badge, Button } from '@/components/ui';
+import { McPortrait, TrophySprite } from '@/sprites';
+import type { GameState } from '@/types/game';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, Badge, Button, Progress } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
 import { RankingsBoard } from './RankingsBoard';
 
-type LogSubTab = 'overview' | 'ledger' | 'combos' | 'calendar' | 'rankings';
+type LogSubTab = 'overview' | 'achievements' | 'hall' | 'ledger' | 'combos' | 'calendar' | 'rankings';
+
+function AchievementsPanel({ state }: { state: GameState }) {
+  const achievements = getAchievementProgress(state);
+  const earned = achievements.filter((entry) => entry.earned).length;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Achievements</CardTitle>
+        <CardDescription>{earned} of {achievements.length} earned. Achievements carry into New Game+.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-x-8 gap-y-6 md:grid-cols-2">
+        {ACHIEVEMENT_GROUPS.map((group) => (
+          <section key={group} className="min-w-0">
+            <h3 className="border-b-2 border-teal pb-2 font-game text-lg font-bold text-teal">{group}</h3>
+            <ul className="divide-y divide-border">
+              {achievements.filter((entry) => entry.group === group).map((entry) => (
+                <li key={entry.id} className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-3 py-3">
+                  <span className={`grid size-8 place-items-center rounded-sm border ${entry.earned
+                    ? 'border-teal bg-teal text-cream' : 'border-border bg-secondary text-muted-foreground'}`}>
+                    {entry.earned ? <Award size={17} aria-hidden="true" /> : <Lock size={15} aria-hidden="true" />}
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <h4 className="font-game text-base font-bold">{entry.title}</h4>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {entry.earned
+                          ? `Earned · ${entry.earned.generation ? `NG+${entry.earned.generation} · ` : ''}${formatGameDate(entry.earned.date)}`
+                          : `${entry.value.toLocaleString('en-PH')} / ${entry.goal.toLocaleString('en-PH')}`}
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground">{entry.description}</p>
+                    {!entry.earned && entry.goal > 1 && (
+                      <Progress className="mt-2 max-w-56" value={entry.value} max={entry.goal} tone="teal" aria-label={entry.title} />
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function HallOfFame({ state }: { state: GameState }) {
+  const entries = [...state.career.hallOfFame].sort((a, b) => b.generation - a.generation || b.year - a.year);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Hall of Fame</CardTitle>
+        <CardDescription>Isabuhay champions and Year-End Awards. The ceremony takes place in Month 12, Week 4.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {entries.length ? (
+          <ul className="divide-y divide-border">
+            {entries.map((entry) => (
+              <li key={entry.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 py-4">
+                <TrophySprite sprite={entry.kind === 'isabuhay' ? 'belt' : 'mic_gold'} scale={1.5} />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <h3 className="font-game text-lg leading-tight font-bold text-teal">
+                      {entry.kind === 'isabuhay' ? 'Isabuhay Champion' : YEAR_END_AWARDS[entry.kind].name}
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      {entry.generation ? `New Game+ ${entry.generation} · ` : ''}Year {entry.year}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm [overflow-wrap:anywhere]">{entry.citation}</p>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                    {entry.honorees.map((mc, index) => (
+                      <div key={index} className="flex min-w-0 items-center gap-2">
+                        <McPortrait appearance={mc.appearance} scale={0.65} />
+                        <span className="font-game font-semibold [overflow-wrap:anywhere]">{mc.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {entry.prize > 0 && <p className="mt-2 text-sm font-semibold text-teal">{formatPeso(entry.prize)}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="border-y border-border py-6 text-sm text-muted-foreground">Your first honours will appear here after an award or an Isabuhay title.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 export function CareerLogView() {
   const state = useGame((s) => s.state);
@@ -39,7 +135,7 @@ export function CareerLogView() {
             Almanac &amp; Finances
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            Label records, league rankings, finances, and the event calendar.
+            Label records, career honours, finances, and the event calendar.
           </p>
         </div>
 
@@ -47,6 +143,8 @@ export function CareerLogView() {
           {(
             [
               { id: 'overview', label: 'Career & Trophies', icon: Trophy },
+              { id: 'achievements', label: `Achievements (${Object.keys(state.career.achievements).length}/${ACHIEVEMENTS.length})`, icon: Award },
+              { id: 'hall', label: 'Hall of Fame', icon: Landmark },
               { id: 'ledger', label: 'Peso Ledger', icon: Coins },
               { id: 'combos', label: `Combo Book (${discoveredSet.size}/${COMBOS.length})`, icon: BookOpen },
               { id: 'calendar', label: 'Calendar', icon: Calendar },
@@ -69,6 +167,8 @@ export function CareerLogView() {
       </div>
 
       {subTab === 'rankings' && <RankingsBoard state={state} />}
+      {subTab === 'achievements' && <AchievementsPanel state={state} />}
+      {subTab === 'hall' && <HallOfFame state={state} />}
 
       {subTab === 'overview' && (
         <div className="space-y-4">
@@ -289,7 +389,7 @@ export function CareerLogView() {
               <Flame className="h-4 w-4 text-gold" />
               Upcoming Calendar Events
             </CardTitle>
-            <CardDescription>Tournament opens, paydays, scouting cyphers, and scheduled cards.</CardDescription>
+            <CardDescription>Tournament opens, scouting cyphers, and the Year-End Awards.</CardDescription>
           </CardHeader>
           <CardContent>
             {calendar.length === 0 ? (
@@ -300,7 +400,7 @@ export function CareerLogView() {
                   <div key={ev.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                     <div className="min-w-0">
                       <div className="font-[family-name:var(--font-game)] text-foreground">{ev.title}</div>
-                      <div className="text-xs text-muted-foreground capitalize">{ev.kind.replace('_', ' ')}</div>
+                      <div className="text-xs text-muted-foreground capitalize">{ev.kind.replaceAll('_', ' ')}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <Badge variant={ev.resolved ? 'muted' : 'gold'}>{formatGameDate(ev.date)}</Badge>

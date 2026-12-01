@@ -18,6 +18,7 @@ import { getStationUpgradeCost, getStudioTierDef } from './selectors';
 import {
   applyCash,
   checkUnlocks,
+  recordContentUnlock,
   err,
   nextId,
   ok,
@@ -236,7 +237,7 @@ export function upgradeStudioTier(
     feed,
   );
   state.studio.tier = nextTier.tier;
-  feed.push({ type: 'unlock', what: 'tier', id: String(nextTier.tier) });
+  recordContentUnlock(state, feed, 'tier', String(nextTier.tier));
   pushNotification(
     state,
     'unlock',

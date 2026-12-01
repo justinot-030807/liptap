@@ -29,7 +29,7 @@ export type Peso = number;
 /** ISO-8601 timestamp string (real-world clock, used for save metadata). */
 export type ISODateString = string;
 
-export const SAVE_VERSION = 3 as const;
+export const SAVE_VERSION = 4 as const;
 export const STAT_CAP = 100 as const;
 export const STAT_MIN = 1 as const;
 export const TICKS_PER_WEEK = 24 as const;
@@ -81,6 +81,7 @@ export type CalendarEventKind =
   | 'sponsor_offer'
   | 'contract_expiry'
   | 'holiday'
+  | 'year_end_awards'
   | 'payday';
 
 export interface CalendarEvent {
@@ -1079,6 +1080,7 @@ export type NotificationKind =
   | 'tournament'
   | 'money'
   | 'unlock'
+  | 'achievement'
   | 'warning'
   | 'info';
 
@@ -1119,6 +1121,36 @@ export interface Unlocks {
   tournaments: ID[];
   stations: StationType[];
   gear: ID[];
+  events: ID[];
+}
+
+export type AwardCategory = 'mc_of_the_year' | 'best_battle' | 'most_viral' | 'rookie' | 'comeback';
+
+export interface HallOfFameEntry {
+  id: ID;
+  kind: AwardCategory | 'isabuhay';
+  generation: number;
+  year: number;
+  honorees: { name: string; appearance: Appearance }[];
+  citation: string;
+  prize: Peso;
+}
+
+export type ContentUnlock = {
+  kind: 'venue' | 'tournament' | 'station' | 'gear' | 'tier' | 'event';
+  id: ID;
+};
+
+export interface CareerProgress {
+  difficulty: NewGameOptions['difficulty'];
+  /** Zero for the original career, incremented each time New Game+ starts. */
+  generation: number;
+  legacyMcId: ID | null;
+  achievements: Partial<Record<ID, { generation: number; date: GameDate }>>;
+  hallOfFame: HallOfFameEntry[];
+  lastAwardsYear: number;
+  pendingAwardsYear: number | null;
+  pendingUnlocks: ContentUnlock[];
 }
 
 export interface LifetimeStats {
@@ -1208,6 +1240,7 @@ export interface GameState {
   notifications: GameNotification[];
   unlocks: Unlocks;
   lifetime: LifetimeStats;
+  career: CareerProgress;
   settings: Settings;
 
   /** Master RNG seed (engine derives sub-seeds from it). */

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ActionResult, GameActions, GameFeedEvent, GameStore } from '@/types/actions';
 import type { GameState } from '@/types/game';
+import { syncAchievements } from './achievements';
 import {
   advancePlayback,
   chooseTactic,
@@ -16,6 +17,7 @@ import {
 } from './battle';
 import {
   advanceSimulationTicks,
+  createNewGamePlusState,
   createNewGameState,
   setClockSpeed,
   toggleClockPause,
@@ -66,6 +68,7 @@ type WorldActions = {
 export const useGame = create<GameStore & { actions: GameActions & WorldActions }>()((set, get) => {
   function runWithDraft<T>(
     fn: (draft: GameState, feed: GameFeedEvent[]) => ActionResult<T>,
+    updateAchievements = false,
   ): ActionResult<T> {
     const current = get().state;
     if (!current) {
@@ -75,6 +78,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
     const feed: GameFeedEvent[] = [];
     const result = fn(draft, feed);
     if (result.ok) {
+      if (updateAchievements) syncAchievements(draft, feed);
       if (draft.settings.autosave) saveToSlot(draft, 'auto');
       set((s) => {
         const combined = [...s.feed, ...feed];
@@ -102,7 +106,8 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       draft.battles.live?.phase !== current.battles.live?.phase ||
       draft.world.pendingEvent?.id !== current.world.pendingEvent?.id ||
       draft.rosterOrder.length !== current.rosterOrder.length ||
-      feed.some((event) => event.type === 'training_done')
+      draft.career.pendingAwardsYear !== current.career.pendingAwardsYear ||
+      feed.some((event) => event.type === 'training_done' || event.type === 'achievement' || event.type === 'unlock')
     )) {
       saveToSlot(draft, 'auto');
     }
@@ -135,9 +140,34 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       newGame: (opts) => {
         const res = createNewGameState(opts);
         if (!res.ok) return res;
+        if (res.value.settings.autosave) saveToSlot(res.value, 'auto');
         set({ state: res.value, feed: [] });
         return okVoid();
       },
+
+      startNewGamePlus: (legacyMcId) => {
+        const previous = get().state;
+        if (!previous) return err('invalid_state', 'Start or load a career first.');
+        const feed: GameFeedEvent[] = [];
+        const result = createNewGamePlusState(previous, legacyMcId, feed);
+        if (!result.ok) return result;
+        if (result.value.settings.autosave) {
+          const saved = saveToSlot(result.value, 'auto');
+          if (!saved.ok) return saved;
+        }
+        set({ state: result.value, feed });
+        return okVoid();
+      },
+
+      dismissYearEndAwards: () => runWithDraft((draft) => {
+        draft.career.pendingAwardsYear = null;
+        return okVoid();
+      }),
+
+      acknowledgeUnlocks: () => runWithDraft((draft) => {
+        draft.career.pendingUnlocks = [];
+        return okVoid();
+      }),
 
       tick: (ticks = 1) => {
         mutateDraft((draft, feed) => {
@@ -159,7 +189,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
 
       /* ---- roster ---- */
       signMc: (templateOrMcId) =>
-        runWithDraft((draft) => signMc(draft, templateOrMcId)),
+        runWithDraft((draft) => signMc(draft, templateOrMcId), true),
 
       releaseMc: (mcId) => runWithDraft((draft) => releaseMc(draft, mcId)),
 
@@ -169,7 +199,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
         runWithDraft((draft) => renewContract(draft, mcId, choice)),
 
       equipGear: (mcId, ownedGearId) =>
-        runWithDraft((draft) => equipGear(draft, mcId, ownedGearId)),
+        runWithDraft((draft) => equipGear(draft, mcId, ownedGearId), true),
 
       unequipGear: (mcId, slot) =>
         runWithDraft((draft) => unequipGear(draft, mcId, slot)),
@@ -179,10 +209,10 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
 
       /* ---- studio ---- */
       buildStation: (type, position) =>
-        runWithDraft((draft) => buildStation(draft, type, position)),
+        runWithDraft((draft) => buildStation(draft, type, position), true),
 
       upgradeStation: (stationId) =>
-        runWithDraft((draft) => upgradeStation(draft, stationId)),
+        runWithDraft((draft) => upgradeStation(draft, stationId), true),
 
       moveStation: (stationId, position) =>
         runWithDraft((draft) => moveStation(draft, stationId, position)),
@@ -191,10 +221,10 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
         runWithDraft((draft) => sellStation(draft, stationId)),
 
       upgradeStudioTier: () =>
-        runWithDraft((draft, feed) => upgradeStudioTier(draft, feed)),
+        runWithDraft((draft, feed) => upgradeStudioTier(draft, feed), true),
 
       hireStaff: (candidateIndex) =>
-        runWithDraft((draft) => hireStaff(draft, candidateIndex)),
+        runWithDraft((draft) => hireStaff(draft, candidateIndex), true),
 
       fireStaff: (staffId) =>
         runWithDraft((draft) => fireStaff(draft, staffId)),
@@ -259,7 +289,7 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
 
       /* ---- notifications / settings ---- */
       resolveWeeklyEvent: (eventId, choiceIndex) =>
-        runWithDraft((draft, feed) => resolveWeeklyEvent(draft, eventId, choiceIndex, feed)),
+        runWithDraft((draft, feed) => resolveWeeklyEvent(draft, eventId, choiceIndex, feed), true),
 
       markNotificationRead: (id) => {
         mutateDraft((draft) => {

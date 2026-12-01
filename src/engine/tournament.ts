@@ -7,6 +7,7 @@ import {
   TOURNAMENTS_BY_ID,
   VENUES,
 } from '@/data';
+import { archiveIsabuhayChampion } from './awards';
 import { hashSeed } from '@/lib/rng';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import {
@@ -40,6 +41,7 @@ import {
   ok,
   okVoid,
   pushNotification,
+  recordContentUnlock,
   takeRng,
 } from './utils';
 
@@ -523,7 +525,7 @@ export function openTournamentsForCurrentWeek(
       );
       if (!state.unlocks.tournaments.includes(def.id)) {
         state.unlocks.tournaments.push(def.id);
-        feed.push({ type: 'unlock', what: 'tournament', id: def.id });
+        recordContentUnlock(state, feed, 'tournament', def.id);
       }
     }
   }
@@ -541,6 +543,14 @@ export function registerTournament(
 
   if (state.tournaments.registrations[defId]) {
     return err('invalid_state', `Naka-rehistro ka na sa ${def.name}.`);
+  }
+
+  const year = state.clock.date.year;
+  if (Object.values(state.tournaments.instances).some((instance) =>
+    instance.defId === defId && instance.year === year && instance.status === 'completed' &&
+    instance.entrants.some((entrant) => entrant.isPlayer),
+  )) {
+    return err('locked', 'You already competed in this edition. Registration returns next year.');
   }
 
   if (state.studio.labelFame < def.minLabelFame) {
@@ -596,7 +606,6 @@ export function registerTournament(
 
   applyCash(state, 'entry_fee', -def.entryFee, `Tournament entry: ${def.name}`);
 
-  const year = state.clock.date.year;
   let instance = Object.values(state.tournaments.instances).find(
     (i) =>
       i.defId === defId &&
@@ -802,6 +811,7 @@ export function handleTournamentMatchFinished(
         awardedOn: { ...state.clock.date },
       };
       state.tournaments.trophies.push(trophy);
+      archiveIsabuhayChampion(state, trophy);
       feed.push({ type: 'trophy', trophyId: trophy.id });
       pushNotification(
         state,

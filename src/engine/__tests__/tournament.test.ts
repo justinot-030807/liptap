@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { TOURNAMENTS_BY_ID } from '@/data';
 import {
   clearAllSaves,
   getEligibleTournaments,
@@ -166,10 +167,11 @@ describe('tournament brackets, AI simulation, and trophies', () => {
     useGame.setState((prev) => {
       if (!prev.state) return prev;
       const next = structuredClone(prev.state);
-      next.studio.labelFame = 800;
+      const isabuhay = TOURNAMENTS_BY_ID['tourney-isabuhay']!;
+      next.studio.labelFame = isabuhay.minLabelFame;
       next.finances.cash = 100000;
       const starter = next.mcs['mc-lodi-kalabaw']!;
-      starter.hidden.clout = 300;
+      starter.hidden.clout = isabuhay.minClout;
       starter.stats = {
         bars: 88,
         delivery: 92,
@@ -220,5 +222,10 @@ describe('tournament brackets, AI simulation, and trophies', () => {
     expect(inst.status).toBe('completed');
     expect(inst.championId).not.toBeNull();
     expect(inst.matches.every((m) => m.status === 'done')).toBe(true);
+    const cash = useGame.getState().state!.finances.cash;
+    expect(actions.registerTournament('tourney-isabuhay', ['mc-lodi-kalabaw'])).toMatchObject({
+      ok: false, code: 'locked',
+    });
+    expect(useGame.getState().state!.finances.cash).toBe(cash);
   });
 });

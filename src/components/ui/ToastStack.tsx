@@ -100,7 +100,7 @@ export function ToastStack({ toasts, onDismiss, className }: ToastStackProps) {
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>

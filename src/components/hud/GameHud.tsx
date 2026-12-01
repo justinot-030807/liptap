@@ -21,8 +21,9 @@ import {
 } from 'lucide-react';
 import { useGame, getEligibleTournaments, getMcById } from '@/engine';
 import { audioEngine, playFeedSfx } from '@/audio';
-import { COMBOS_BY_ID, GEAR_BY_ID, STATION_DEFS, STUDIO_TIERS, TOURNAMENTS_BY_ID, VENUES_BY_ID } from '@/data';
-import { TICKS_PER_WEEK, type GameSpeed, type StationType } from '@/types/game';
+import { COMBOS_BY_ID, STUDIO_TIERS } from '@/data';
+import { ACHIEVEMENTS } from '@/data/career';
+import { TICKS_PER_WEEK, type GameSpeed } from '@/types/game';
 import type { GameFeedEvent } from '@/types/actions';
 import { formatPeso, formatViews } from '@/lib/utils';
 import { Button, Badge, ToastStack, type ToastItem } from '@/components/ui';
@@ -33,6 +34,8 @@ import { NotificationsDrawer } from './NotificationsDrawer';
 import { usePwaInstall } from './usePwaInstall';
 import { PwaInstallGuideModal } from './PwaInstallGuideModal';
 import { WeeklyEventDialog } from './WeeklyEventDialog';
+import { ProgressionUnlocks } from '@/components/tournament/ProgressionUnlocks';
+import { YearEndAwards } from '@/components/tournament/YearEndAwards';
 
 export type HudTabId = 'studio' | 'roster' | 'battle' | 'tournament' | 'log';
 
@@ -70,6 +73,7 @@ export function GameHud({
 
   const pwa = usePwaInstall();
   const [floorMc, setFloorMc] = useState<string | null>(null);
+  const achievementQueue = useRef<{ careerId: string; ids: string[] }>({ careerId: '', ids: [] });
   useEffect(() => { if (activeTab !== 'roster') setFloorMc(null); }, [activeTab]);
   const [saveOpen, setSaveOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -98,6 +102,8 @@ export function GameHud({
   const speed = state?.clock.speed ?? 0;
   const hasLiveBattle = Boolean(state?.battles.live);
   const dialogOpen = saveOpen || settingsOpen || notifsOpen || pwa.guideOpen;
+  const awardsYear = state?.career.pendingAwardsYear ?? null;
+  const hasCareerDialog = awardsYear !== null || Boolean(state?.career.pendingUnlocks.length);
 
   useEffect(() => {
     if (disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
@@ -112,10 +118,13 @@ export function GameHud({
 
   // Drain engine feed events into floating Kairosoft alerts & audio SFX.
   useEffect(() => {
-    if (feedLen === 0 || !state) return;
-    const events: GameFeedEvent[] = drainFeed();
+    if (!state) return;
+    const careerId = `${state.meta.saveId}:${state.meta.createdAt}`;
+    if (achievementQueue.current.careerId !== careerId) achievementQueue.current = { careerId, ids: [] };
+    const events: GameFeedEvent[] = feedLen > 0 ? drainFeed() : [];
+    let playedUnlock = false;
     for (const ev of events) {
-      playFeedSfx(ev);
+      if (ev.type !== 'unlock') playFeedSfx(ev);
       switch (ev.type) {
         case 'combo': {
           const mc = getMcById(state, ev.mcId);
@@ -172,29 +181,12 @@ export function GameHud({
           break;
         }
         case 'unlock': {
-          const whatLabel: Record<typeof ev.what, string> = {
-            venue: 'Venue',
-            tournament: 'Tournament',
-            station: 'Station',
-            gear: 'Gear',
-            tier: 'Studio Tier',
-          };
-          const resolvedName =
-            ev.what === 'venue'
-              ? VENUES_BY_ID[ev.id]?.name
-              : ev.what === 'tournament'
-                ? TOURNAMENTS_BY_ID[ev.id]?.name
-                : ev.what === 'gear'
-                  ? GEAR_BY_ID[ev.id]?.name
-                  : ev.what === 'station'
-                    ? STATION_DEFS[ev.id as StationType]?.name
-                    : STUDIO_TIERS.find((t) => String(t.tier) === ev.id || t.name === ev.id)?.name;
-          pushToast({
-            title: `New ${whatLabel[ev.what]} Unlocked!`,
-            subtitle: resolvedName ?? ev.id.replace(/[-_]/g, ' '),
-            tone: 'teal',
-            emote: 'idea',
-          });
+          if (!playedUnlock) playFeedSfx(ev);
+          playedUnlock = true;
+          break;
+        }
+        case 'achievement': {
+          achievementQueue.current.ids.push(ev.id);
           break;
         }
         case 'cash': {
@@ -212,7 +204,19 @@ export function GameHud({
           break;
       }
     }
-  }, [feedLen, state, drainFeed, pushToast]);
+    if (hasCareerDialog || dialogOpen || hasLiveBattle) return;
+    const ids = achievementQueue.current.ids.splice(0);
+    const earned = ACHIEVEMENTS.filter((item) => ids.includes(item.id) && state.career.achievements[item.id]);
+    if (earned.length === 0) return;
+    audioEngine.playSfx('great');
+    const first = earned[0]!;
+    pushToast({
+      title: earned.length === 1 ? first.title : `${earned.length} achievements unlocked`,
+      subtitle: earned.length === 1 ? `Achievement unlocked · ${first.description}` : earned.map((item) => item.title).join(' · '),
+      tone: 'gold',
+      emote: 'star',
+    });
+  }, [feedLen, state, drainFeed, pushToast, hasCareerDialog, dialogOpen, hasLiveBattle]);
 
   const eligibleTourneyCount = useMemo(
     () => (state ? getEligibleTournaments(state).length : 0),
@@ -512,7 +516,7 @@ export function GameHud({
         }}}>
           <WeeklyEventDialog
             key={`${state.meta.saveId}:${state.meta.createdAt}`}
-            blocked={hasLiveBattle || dialogOpen}
+            blocked={hasLiveBattle || dialogOpen || hasCareerDialog}
           />
           {children}
         </DossierNavigation.Provider>
@@ -561,6 +565,19 @@ export function GameHud({
       <SettingsAudioModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <NotificationsDrawer open={notifsOpen} onClose={() => setNotifsOpen(false)} />
       <PwaInstallGuideModal open={pwa.guideOpen} onClose={() => pwa.setGuideOpen(false)} />
+      {!hasLiveBattle && !dialogOpen && (
+        awardsYear !== null ? (
+          <YearEndAwards
+            key={`${state.meta.saveId}-${awardsYear}`}
+            career={state.career}
+            year={awardsYear}
+            reducedMotion={state.settings.reducedMotion}
+            onClose={() => actions.dismissYearEndAwards()}
+          />
+        ) : state.career.pendingUnlocks.length > 0 && (
+          <ProgressionUnlocks unlocks={state.career.pendingUnlocks} onClose={() => actions.acknowledgeUnlocks()} />
+        )
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   useGame,
 } from '@/engine';
 import { TICKS_PER_WEEK } from '@/types/game';
+import { STUDIO_WEEKLY_UPKEEP } from '@/data/balance';
 
 describe('clock & career lifecycle', () => {
   beforeEach(() => {
@@ -81,7 +82,7 @@ describe('clock & career lifecycle', () => {
     let state = useGame.getState().state!;
     expect(state.clock.totalTicks).toBe(TICKS_PER_WEEK);
     expect(state.clock.date).toEqual({ year: 1, month: 1, week: 2 });
-    expect(state.finances.cash).toBe(startCash - starterSalary - 300);
+    expect(state.finances.cash).toBe(startCash - starterSalary - STUDIO_WEEKLY_UPKEEP[1]);
 
     const feed1 = useGame.getState().drainFeed();
     expect(feed1.some((e) => e.type === 'week_passed')).toBe(true);

@@ -12,6 +12,7 @@ import {
   VENUES_BY_ID,
   beatsTactic,
 } from '@/data';
+import { DIFFICULTY_BALANCE, ISABUHAY_ID, ISABUHAY_OPPONENT_MULTIPLIER, LEGACY_RIVAL_BONUS } from '@/data/balance';
 import { createRng, hashSeed, type Rng } from '@/lib/rng';
 import {
   BATTLE_ROUNDS,
@@ -189,7 +190,7 @@ function evaluateSideRound(
   roundNumber: RoundNumber,
   staminaMap: Record<ID, number>,
   rng: Rng,
-  prepMultiplier: number,
+  roundMultiplier: number,
   missedPunch: boolean,
 ): SideRoundRoll {
   const mcs = mcIds
@@ -341,7 +342,7 @@ function evaluateSideRound(
         traitMult *
         moodMult *
         staminaMult *
-        prepMultiplier *
+        roundMultiplier *
         chokeMult *
         variance +
         bisayaVenueBonus) *
@@ -454,6 +455,14 @@ export function generateBattleRound(params: {
   const prepActivity = setup.penPrep?.map((choice) => PEN_PREP[choice])
     .find((activity) => activity?.round === roundNumber);
   const prep = prepActivity?.scoreMultiplier ?? 1;
+  const career = state?.career;
+  const isabuhay = setup.tournamentInstanceId &&
+    state?.tournaments.instances[setup.tournamentInstanceId]?.defId === ISABUHAY_ID;
+  const rival = career
+    ? DIFFICULTY_BALANCE[career.difficulty].opponentMultiplier *
+      (isabuhay ? ISABUHAY_OPPONENT_MULTIPLIER : 1) *
+      (1 + (career.generation > 0 ? LEGACY_RIVAL_BONUS + Math.min(career.generation - 1, 3) * 0.04 : 0))
+    : 1;
   const verseSeed = rng.int(0, 0xffffffff);
 
   const rollA = evaluateSideRound(
@@ -468,7 +477,7 @@ export function generateBattleRound(params: {
     roundNumber,
     staminaMap,
     rng,
-    playerSide === 'A' ? prep : 1,
+    playerSide === 'A' ? prep : playerSide === 'B' ? rival : 1,
     playerSide === 'A' && Boolean(params.missedPunch),
   );
 
@@ -484,7 +493,7 @@ export function generateBattleRound(params: {
     roundNumber,
     staminaMap,
     rng,
-    playerSide === 'B' ? prep : 1,
+    playerSide === 'B' ? prep : playerSide === 'A' ? rival : 1,
     playerSide === 'B' && Boolean(params.missedPunch),
   );
 

@@ -34,6 +34,7 @@ import type {
 import { ScorecardModal } from '@/components/battle';
 import { Button, Modal } from '@/components/ui';
 import { BracketTree } from './BracketTree';
+import { NewGamePlus } from './NewGamePlus';
 
 export interface TournamentViewProps {
   onBattleStarted?: () => void;
@@ -290,6 +291,8 @@ export function TournamentView({
         </div>
       )}
 
+      <NewGamePlus state={state} />
+
       {/* SUB-TAB 1: Seasonal Leagues & Registration */}
       {subTab === 'leagues' && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -300,7 +303,10 @@ export function TournamentView({
                 ? state.tournaments.instances[registeredInstanceId]
                 : undefined) ??
               instancesList.find(
-                (i) => i.defId === def.id && i.status !== 'completed',
+                (i) => i.defId === def.id && i.year === state.clock.date.year && i.status === 'completed',
+              ) ??
+              instancesList.find(
+                (i) => i.defId === def.id && i.year === state.clock.date.year,
               );
 
             const fameMet = state.studio.labelFame >= def.minLabelFame;
@@ -421,14 +427,14 @@ export function TournamentView({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {currentInstance && (
+                    {currentInstance && currentInstance.matches.length > 0 && (
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedInstanceId(currentInstance.id);
                           setSubTab('bracket');
                         }}
-                        className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:border-gold hover:text-gold"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:border-gold hover:text-gold"
                       >
                         <GitBranch className="h-3.5 w-3.5" />
                         View Bracket
@@ -441,7 +447,7 @@ export function TournamentView({
                         onClick={() =>
                           handlePlayTournamentMatch(currentInstance.id)
                         }
-                        className="inline-flex items-center gap-1.5 rounded border border-gold/60 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/60 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
                       >
                         <Swords className="h-3.5 w-3.5" />
                         Battle Now!
@@ -450,10 +456,12 @@ export function TournamentView({
                       <button
                         type="button"
                         onClick={() => handleWithdraw(currentInstance.id)}
-                        className="rounded border border-crimson/50 bg-crimson/15 px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-crimson hover:bg-crimson/25"
+                        className="min-h-11 rounded border border-crimson/50 bg-crimson/15 px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-crimson hover:bg-crimson/25"
                       >
                         Withdraw
                       </button>
+                    ) : currentInstance?.status === 'completed' ? (
+                      <span className="text-xs text-muted-foreground">Next edition in Year {state.clock.date.year + 1}</span>
                     ) : !fameMet ? (
                       <span className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary/60 px-3 py-1.5 text-xs text-muted-foreground">
                         <Lock className="h-3.5 w-3.5" />
@@ -477,7 +485,7 @@ export function TournamentView({
                                 ? `Need ${formatPeso(def.entryFee)}`
                                 : 'Register for this tournament'
                         }
-                        className="inline-flex items-center gap-1.5 rounded border border-gold/50 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/50 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Users className="h-3.5 w-3.5" />
                         Register ({def.format})

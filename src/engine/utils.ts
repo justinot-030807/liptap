@@ -5,6 +5,7 @@ import {
   TOURNAMENTS,
   VENUES,
 } from '@/data';
+import { MILESTONE_EVENTS } from '@/data/events';
 import { createRng, type Rng } from '@/lib/rng';
 import { personalityFor } from './personality';
 import type { ActionErrorCode, ActionResult, GameFeedEvent } from '@/types/actions';
@@ -15,6 +16,7 @@ import {
   WEEKS_PER_MONTH,
   type Archetype,
   type CoreStatKey,
+  type ContentUnlock,
   type GameDate,
   type GameState,
   type ID,
@@ -126,9 +128,10 @@ export function pushNotification(
   title: string,
   body: string,
   refId?: ID,
+  id = nextId(state, 'notif'),
 ): void {
   state.notifications.unshift({
-    id: nextId(state, 'notif'),
+    id,
     kind,
     title,
     body,
@@ -261,6 +264,15 @@ export function isMcInLiveBattle(state: GameState, mcId: ID): boolean {
   );
 }
 
+export function recordContentUnlock(
+  state: GameState, feed: GameFeedEvent[], kind: ContentUnlock['kind'], id: ID,
+): void {
+  if (!state.career.pendingUnlocks.some((unlock) => unlock.kind === kind && unlock.id === id)) {
+    state.career.pendingUnlocks.push({ kind, id });
+  }
+  feed.push({ type: 'unlock', what: kind, id });
+}
+
 export function checkUnlocks(state: GameState, feed: GameFeedEvent[]): void {
   const fame = state.studio.labelFame;
   const tier = state.studio.tier;
@@ -268,7 +280,7 @@ export function checkUnlocks(state: GameState, feed: GameFeedEvent[]): void {
   for (const venue of VENUES) {
     if (fame >= venue.unlockFame && !state.unlocks.venues.includes(venue.id)) {
       state.unlocks.venues.push(venue.id);
-      feed.push({ type: 'unlock', what: 'venue', id: venue.id });
+      recordContentUnlock(state, feed, 'venue', venue.id);
       pushNotification(
         state,
         'unlock',
@@ -285,7 +297,7 @@ export function checkUnlocks(state: GameState, feed: GameFeedEvent[]): void {
       !state.unlocks.tournaments.includes(tourney.id)
     ) {
       state.unlocks.tournaments.push(tourney.id);
-      feed.push({ type: 'unlock', what: 'tournament', id: tourney.id });
+      recordContentUnlock(state, feed, 'tournament', tourney.id);
       pushNotification(
         state,
         'unlock',
@@ -299,7 +311,7 @@ export function checkUnlocks(state: GameState, feed: GameFeedEvent[]): void {
   for (const station of STATION_LIST) {
     if (tier >= station.unlockTier && !state.unlocks.stations.includes(station.type)) {
       state.unlocks.stations.push(station.type);
-      feed.push({ type: 'unlock', what: 'station', id: station.type });
+      recordContentUnlock(state, feed, 'station', station.type);
       pushNotification(
         state,
         'unlock',
@@ -313,8 +325,15 @@ export function checkUnlocks(state: GameState, feed: GameFeedEvent[]): void {
   for (const gear of GEAR) {
     if (fame >= gear.unlockFame && !state.unlocks.gear.includes(gear.id)) {
       state.unlocks.gear.push(gear.id);
-      feed.push({ type: 'unlock', what: 'gear', id: gear.id });
+      recordContentUnlock(state, feed, 'gear', gear.id);
     }
+  }
+
+  for (const event of MILESTONE_EVENTS) {
+    if (!event.unlock || tier < event.unlock.tier || fame < event.unlock.fame || state.unlocks.events.includes(event.id)) continue;
+    state.unlocks.events.push(event.id);
+    recordContentUnlock(state, feed, 'event', event.id);
+    pushNotification(state, 'unlock', event.title, 'This opportunity can now appear in weekly events.', event.id);
   }
 }
 

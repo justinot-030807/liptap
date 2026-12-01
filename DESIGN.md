@@ -23,6 +23,8 @@ Silkscreen is reserved for the logo and short arena callouts. Pixelify Sans is u
 - The first session starts with the calendar paused. Studio guidance shows how to start a drill, run the clock, and book a showcase.
 - Put the selected matchup and booking cost beside the booking button. On phones, show the tactic grid with stamina and beat fit first. Put the full counter guide below it.
 - Keep player and rival names visible alongside the colors in the arena. Use an opaque surface for important callouts over moving venue art.
+- The Year-End Awards use the Araneta stage with an opaque cream award placard, the Host, and portraits of the honorees. Reveal one category at a time. Confetti responds to both the game setting and system reduced motion.
+- Treat the Career Log as a printed record. Use ruled rows for achievements and Hall of Fame entries, teal for earned status, and text for counts and dates. Group simultaneous milestone unlocks in one dialog.
 
 ## Art
 

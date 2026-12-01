@@ -4,7 +4,7 @@ import { formatPeso } from '@/lib/utils';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import { CORE_STAT_KEYS, STAT_CAP, type GameState, type MC, type Range, type WeeklyEvent } from '@/types/game';
 import { changeRivalryHeat, findRivalCallout, markCallout, rivalryHeat } from './rivalry';
-import { applyCash, checkUnlocks, clamp, err, getWeekIndex, ok, pushNotification } from './utils';
+import { applyCash, checkUnlocks, clamp, err, getWeekIndex, ok, pushNotification, recordContentUnlock } from './utils';
 import { eventRng, nextEventWeek } from './world';
 
 const EVENT_DEFINITIONS = new Map(
@@ -45,6 +45,7 @@ function drawWeeklyEvent(state: GameState, week: number): WeeklyEvent | null {
   const roster = state.rosterOrder.map((id) => state.mcs[id]).filter((mc): mc is MC => mc?.status === 'signed');
   const rivals = Object.values(state.mcs).filter((mc) => mc.status === 'rival');
   const eligible = WEEKLY_EVENTS.flatMap((def) => {
+    if (def.unlock && !state.unlocks.events.includes(def.id)) return [];
     const gate = def.trigger;
     if (!inRange(state.studio.labelFame, gate?.fame) || !inRange(roster.length, gate?.roster) ||
         (gate?.months && !gate.months.includes(state.clock.date.month))) return [];
@@ -169,7 +170,7 @@ export function resolveWeeklyEvent(
     const gear = GEAR_BY_ID[effect.unlockGear];
     if (gear) {
       state.unlocks.gear.push(gear.id);
-      feed.push({ type: 'unlock', what: 'gear', id: gear.id });
+      recordContentUnlock(state, feed, 'gear', gear.id);
       chip(`Unlocked ${gear.name}`, 'up');
     }
   }

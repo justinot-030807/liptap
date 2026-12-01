@@ -7,6 +7,7 @@ import {
   VENUES_BY_ID,
   VIDEO_TITLE_TEMPLATES,
 } from '@/data';
+import { DIFFICULTY_BALANCE, SHOWCASE_TICKET_PURSE_CAP, SHOWCASE_TICKET_SHARE } from '@/data/balance';
 import { hashSeed } from '@/lib/rng';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import {
@@ -26,6 +27,7 @@ import {
   type Side,
   type ViralVideo,
 } from '@/types/game';
+import { syncAchievements } from './achievements';
 import {
   chooseAiTactic,
   generateBattleRound,
@@ -621,7 +623,10 @@ export function finishBattle(
       0,
     );
     const occupancy = clamp(0.35 + cloutSum / 600 + Math.abs(scored.crowd.peakHype) / 250, 0.35, 1.0);
-    const ticketShare = Math.round(venue.capacity * occupancy * venue.ticketPrice * 0.25);
+    const ticketShare = Math.round(Math.min(
+      venue.capacity * occupancy * venue.ticketPrice * SHOWCASE_TICKET_SHARE,
+      venue.basePurse * SHOWCASE_TICKET_PURSE_CAP,
+    ));
     const grudgeMultiplier = live.setup.grudge ? GRUDGE_PURSE_MULTIPLIER : 1;
     const rawPurse = (venue.basePurse + ticketShare) * managerMult * grudgeMultiplier;
     purse = Math.round(playerWon ? rawPurse : rawPurse * 0.35);
@@ -632,9 +637,10 @@ export function finishBattle(
 
   const xpByMc: Record<ID, number> = {};
   const cloutByMc: Record<ID, number> = {};
-  const labelFameGain = playerWon
+  const fameBase = playerWon
     ? tier * 5 + (scored.verdict.bodybag ? 5 : 2)
     : Math.max(1, tier);
+  const labelFameGain = Math.max(1, Math.round(fameBase * DIFFICULTY_BALANCE[state.career.difficulty].fameMultiplier));
 
   const applySideUpdate = (side: 'A' | 'B') => {
     const won = scored.verdict.winner === side;
@@ -742,6 +748,7 @@ export function finishBattle(
   }
 
   checkUnlocks(state, feed);
+  syncAchievements(state, feed);
 
   return ok(result);
 }

@@ -14,7 +14,7 @@ export interface ModalProps {
   onClose: () => void;
   title: string;
   description?: string;
-  size?: keyof typeof SIZE_CLASSES;
+  size?: keyof typeof SIZE_CLASSES | 'full';
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
@@ -52,7 +52,10 @@ export function Modal({
   return (
     <dialog
       ref={dialogRef}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 open:flex open:items-end open:justify-center sm:p-4 sm:open:items-center backdrop:bg-ink/80"
+      className={cn(
+        'fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 open:flex open:justify-center backdrop:bg-ink/80',
+        size !== 'full' && 'open:items-end sm:p-4 sm:open:items-center',
+      )}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -66,8 +69,10 @@ export function Modal({
     >
       <div
         className={cn(
-          'flex max-h-[90dvh] w-full flex-col rounded-t-lg border-2 border-gold/75 bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-[3px_4px_0_var(--frame)] sm:rounded-lg sm:pb-0',
-          SIZE_CLASSES[size],
+          'flex w-full flex-col bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground',
+          size === 'full'
+            ? 'h-full'
+            : cn('max-h-[90dvh] rounded-t-lg border-2 border-gold/75 shadow-[3px_4px_0_var(--frame)] sm:rounded-lg sm:pb-0', SIZE_CLASSES[size]),
           className,
         )}
       >

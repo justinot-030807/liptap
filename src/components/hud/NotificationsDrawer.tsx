@@ -14,6 +14,7 @@ function NotifIcon({ kind }: { kind: NotificationKind }) {
     case 'unlock':
       return <Sparkles className="h-4 w-4 text-teal" />;
     case 'trophy':
+    case 'achievement':
     case 'tournament':
       return <Trophy className="h-4 w-4 text-gold" />;
     case 'battle':

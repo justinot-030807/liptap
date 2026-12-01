@@ -7,17 +7,22 @@ import {
   TOURNAMENTS,
   VENUES,
 } from '@/data';
+import { DIFFICULTY_BALANCE, ISABUHAY_ID, STUDIO_WEEKLY_UPKEEP } from '@/data/balance';
+import { YEAR_END_DATE } from '@/data/career';
 import { hashSeed } from '@/lib/rng';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import {
   SAVE_VERSION,
   TICKS_PER_WEEK,
+  type CareerProgress,
   type GameSpeed,
   type GameState,
   type ID,
   type MC,
   type NewGameOptions,
 } from '@/types/game';
+import { syncAchievements } from './achievements';
+import { recordYearEndAwards, scheduleYearEndAwards } from './awards';
 import { saveToSlot } from './persistence';
 import { processWeeklyContracts } from './contracts';
 import { processWeeklyEvent } from './events';
@@ -44,22 +49,12 @@ import {
   takeRng,
 } from './utils';
 
-const DIFFICULTY_PRESETS: Record<
-  NewGameOptions['difficulty'],
-  { cash: number; fame: number }
-> = {
-  chill: { cash: 20000, fame: 15 },
-  standard: { cash: 12000, fame: 5 },
-  hardcore: { cash: 7000, fame: 0 },
-};
-
-const STUDIO_WEEKLY_UPKEEP: Record<number, number> = {
-  1: 300,
-  2: 800,
-  3: 1800,
-  4: 4000,
-  5: 9000,
-};
+export function createCareerProgress(difficulty: NewGameOptions['difficulty']): CareerProgress {
+  return {
+    difficulty, generation: 0, legacyMcId: null, achievements: {}, hallOfFame: [],
+    lastAwardsYear: 0, pendingAwardsYear: null, pendingUnlocks: [],
+  };
+}
 
 export function createNewGameState(
   opts: NewGameOptions,
@@ -81,7 +76,8 @@ export function createNewGameState(
     );
   }
 
-  const preset = DIFFICULTY_PRESETS[opts.difficulty] ?? DIFFICULTY_PRESETS.standard;
+  const difficulty = Object.hasOwn(DIFFICULTY_BALANCE, opts.difficulty) ? opts.difficulty : 'standard';
+  const preset = DIFFICULTY_BALANCE[difficulty];
   const seed =
     opts.seed ??
     hashSeed(`${labelName}:${managerName}:${opts.starterMcId}:${opts.difficulty}`);
@@ -187,6 +183,7 @@ export function createNewGameState(
       ),
       stations: STATION_LIST.filter((s) => s.unlockTier <= 1).map((s) => s.type),
       gear: GEAR.filter((g) => g.unlockFame <= preset.fame).map((g) => g.id),
+      events: [],
     },
     lifetime: {
       battlesHosted: 0,
@@ -196,6 +193,7 @@ export function createNewGameState(
       totalViews: 0,
       combosTriggered: 0,
     },
+    career: createCareerProgress(difficulty),
     settings: {
       musicVolume: 0.6,
       sfxVolume: 0.8,
@@ -211,6 +209,7 @@ export function createNewGameState(
   };
 
   seedYearlyTournaments(state);
+  scheduleYearEndAwards(state);
   refreshRankings(state);
 
   pushNotification(
@@ -221,10 +220,64 @@ export function createNewGameState(
     starterTpl.id,
   );
 
-  if (state.settings.autosave) {
-    saveToSlot(state, 'auto');
+  return ok(state);
+}
+
+export function createNewGamePlusState(previous: GameState, legacyMcId: ID, feed: GameFeedEvent[]): ActionResult<GameState> {
+  if (!previous.tournaments.trophies.some((trophy) => trophy.tournamentDefId === ISABUHAY_ID)) {
+    return err('locked', 'Win the Isabuhay belt in this career to unlock New Game+.');
+  }
+  if (previous.battles.live || previous.career.pendingAwardsYear !== null) {
+    return err('busy', 'Finish the current battle or ceremony first.');
+  }
+  const legacy = previous.mcs[legacyMcId];
+  if (!legacy || legacy.status !== 'signed' || !previous.rosterOrder.includes(legacyMcId)) {
+    return err('invalid_input', 'Choose one signed MC as your legacy starter.');
   }
 
+  const generation = previous.career.generation + 1;
+  const template = MC_POOL_BY_ID[legacyMcId] ?? MC_POOL[0]!;
+  const fresh = createNewGameState({
+    managerName: previous.meta.managerName, labelName: previous.studio.labelName,
+    starterMcId: template.id, difficulty: previous.career.difficulty,
+    seed: hashSeed(`new-game-plus:${previous.rngSeed}:${generation}:${legacyMcId}`), startPaused: true,
+  });
+  if (!fresh.ok) return fresh;
+
+  const state = fresh.value;
+  const starter = state.mcs[template.id]!;
+  if (legacyMcId !== template.id) state.mcs[template.id] = instantiateMc(template);
+  state.mcs[legacyMcId] = {
+    ...legacy,
+    appearance: { ...legacy.appearance },
+    stats: { ...legacy.stats },
+    potential: { ...legacy.potential },
+    hidden: { ...legacy.hidden, clout: starter.hidden.clout },
+    record: starter.record,
+    energy: legacy.maxEnergy,
+    mood: 'fired_up',
+    equippedGear: {},
+    traits: [...legacy.traits],
+    knownTactics: [...legacy.knownTactics],
+    signatureLines: [...legacy.signatureLines],
+    contract: starter.contract,
+    rivalries: {},
+    rivalIds: [],
+    restWeeks: 0,
+  };
+  state.rosterOrder = [legacyMcId];
+  state.settings = { ...previous.settings };
+  state.career = {
+    ...state.career,
+    generation,
+    legacyMcId,
+    achievements: structuredClone(previous.career.achievements),
+    hallOfFame: structuredClone(previous.career.hallOfFame),
+  };
+  refreshRankings(state);
+  state.notifications = [];
+  pushNotification(state, 'trophy', 'New Game+', `${legacy.stageName} is back. The rivals have stepped up their game.`, legacyMcId);
+  syncAchievements(state, feed);
   return ok(state);
 }
 
@@ -256,13 +309,15 @@ export function advanceSimulationTicks(
 ): void {
   if (duringBattlePrep) {
     if (state.battles.live?.phase !== 'prep') return;
-  } else if (state.clock.paused || state.clock.speed === 0 || state.battles.live !== null) {
+  } else if (state.clock.paused || state.clock.speed === 0 || state.battles.live !== null ||
+    state.career.pendingAwardsYear !== null) {
     return;
   }
 
   const steps = Math.max(0, Math.floor(ticks));
   for (let i = 0; i < steps; i++) {
     stepSingleTick(state, feed);
+    if (!duringBattlePrep && state.career.pendingAwardsYear !== null) break;
   }
 }
 
@@ -313,6 +368,7 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
       });
       if (state.clock.date.month === 1) {
         seedYearlyTournaments(state);
+        scheduleYearEndAwards(state);
       }
     }
 
@@ -325,6 +381,13 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
     checkUnlocks(state, feed);
     processWeeklyEvent(state);
     refreshRankings(state);
+    const { year, month, week } = state.clock.date;
+    if (month === YEAR_END_DATE.month && week === YEAR_END_DATE.week) {
+      recordYearEndAwards(state, year, feed);
+      const event = state.calendar.find((entry) => entry.kind === 'year_end_awards' && entry.date.year === year);
+      if (event) event.resolved = true;
+    }
+    syncAchievements(state, feed);
 
     if (
       state.battles.live?.phase !== 'prep' &&
@@ -333,6 +396,8 @@ function stepSingleTick(state: GameState, feed: GameFeedEvent[]): void {
     ) {
       saveToSlot(state, 'auto');
     }
+  } else if (finished.length) {
+    syncAchievements(state, feed);
   }
 }
 
@@ -388,7 +453,8 @@ function processWeeklyPayroll(
     );
   }
 
-  const upkeep = STUDIO_WEEKLY_UPKEEP[state.studio.tier] ?? 300;
+  const upkeep = Math.round(STUDIO_WEEKLY_UPKEEP[state.studio.tier] *
+    DIFFICULTY_BALANCE[state.career.difficulty].upkeepMultiplier);
   if (upkeep > 0) {
     applyCash(state, 'booking', -upkeep, 'Weekly studio rent & utilities', feed);
   }

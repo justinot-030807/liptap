@@ -10,7 +10,13 @@ import {
   type SaveSlotSummary,
 } from '@/types/game';
 import { STATION_DEFS, STUDIO_TIERS } from '@/data';
+import { DIFFICULTY_BALANCE } from '@/data/balance';
+import { AWARD_CATEGORIES, YEAR_END_DATE } from '@/data/career';
+import { MILESTONE_EVENTS } from '@/data/events';
+import { syncAchievements } from './achievements';
+import { archiveIsabuhayChampion, recordYearEndAwards, scheduleYearEndAwards } from './awards';
 import { teamKey } from './battleSim';
+import { createCareerProgress } from './clock';
 import { getWeeklyEventDefinition } from './events';
 import { personalityFor } from './personality';
 import { refreshRankings } from './rankings';
@@ -108,6 +114,10 @@ export const SAVE_MIGRATIONS: SaveMigrations = {
     }));
     return { ...raw, version: 3, battles: { ...raw.battles, chemistry, results } };
   },
+  3: (raw) => {
+    if (!isObject(raw) || !isObject(raw.unlocks)) return raw;
+    return { ...raw, version: 4, career: createCareerProgress('standard'), unlocks: { ...raw.unlocks, events: [] } };
+  },
 };
 
 export function buildSaveSummary(state: GameState, slotId: SaveSlotId): SaveSlotSummary {
@@ -170,6 +180,7 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
     'lifetime',
     'settings',
     'world',
+    'career',
   ];
 
   for (const key of requiredObjects) {
@@ -201,14 +212,18 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   const clock = current.clock as Record<string, unknown>;
   const date = clock.date;
   if (
-    !isObject(date) ||
-    ![date.year, date.month, date.week].every(Number.isInteger) ||
+    !isGameDate(date) ||
     !Number.isInteger(clock.totalTicks) ||
     !Number.isInteger(clock.tick) ||
     ![0, 1, 2, 3].includes(clock.speed as number) ||
     typeof clock.paused !== 'boolean'
   ) {
     return err('invalid_input', 'Hindi wasto ang game clock sa save file.');
+  }
+
+  if (!isCareerProgress(current.career) || !isObject(current.unlocks) ||
+    !Array.isArray(current.unlocks.events) || !current.unlocks.events.every((id) => typeof id === 'string')) {
+    return err('invalid_input', 'This save contains invalid career progress.');
   }
 
   const finances = current.finances as Record<string, unknown>;
@@ -265,8 +280,61 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
   }
 
   const state = cloneState(current as unknown as GameState);
-  if (migrated) refreshRankings(state);
+  if (migrated) {
+    try {
+      restoreCareerProgress(state);
+      refreshRankings(state);
+    } catch {
+      return err('invalid_input', 'Could not restore career progress from this save.');
+    }
+  }
   return ok(state);
+}
+
+function isGameDate(date: unknown): date is GameState['clock']['date'] {
+  return isObject(date) && isNatural(date.year) && date.year > 0 &&
+    isNatural(date.month) && date.month >= 1 && date.month <= 12 &&
+    isNatural(date.week) && date.week >= 1 && date.week <= 4;
+}
+
+function isNatural(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isCareerProgress(value: unknown): value is GameState['career'] {
+  if (!isObject(value) || typeof value.difficulty !== 'string' || !Object.hasOwn(DIFFICULTY_BALANCE, value.difficulty) ||
+    !isNatural(value.generation) || !isNatural(value.lastAwardsYear) ||
+    (value.pendingAwardsYear !== null && value.pendingAwardsYear !== value.lastAwardsYear) ||
+    (value.legacyMcId !== null && typeof value.legacyMcId !== 'string') || !isObject(value.achievements) ||
+    !Array.isArray(value.hallOfFame) || !Array.isArray(value.pendingUnlocks)) return false;
+
+  return Object.values(value.achievements).every((entry) =>
+    isObject(entry) && isNatural(entry.generation) && isGameDate(entry.date)) &&
+    value.hallOfFame.every((entry: unknown) =>
+      isObject(entry) && typeof entry.id === 'string' && typeof entry.citation === 'string' &&
+      (entry.kind === 'isabuhay' || AWARD_CATEGORIES.some((category) => category === entry.kind)) &&
+      isNatural(entry.generation) && isNatural(entry.year) && entry.year > 0 && isNatural(entry.prize) &&
+      Array.isArray(entry.honorees) && entry.honorees.every((mc: unknown) =>
+        isObject(mc) && typeof mc.name === 'string' && isObject(mc.appearance))) &&
+    value.pendingUnlocks.every((entry: unknown) =>
+      isObject(entry) && typeof entry.id === 'string' &&
+      ['venue', 'tournament', 'station', 'gear', 'tier', 'event'].some((kind) => kind === entry.kind));
+}
+
+function restoreCareerProgress(state: GameState): void {
+  const { date } = state.clock;
+  const atCeremony = getWeekIndex(date) >= getWeekIndex({ year: date.year, ...YEAR_END_DATE });
+  const lastClosedYear = atCeremony ? date.year : date.year - 1;
+  const yearsWithBattles = [...new Set(Object.values(state.battles.results).map((battle) => battle.setup.date.year))];
+  for (const year of yearsWithBattles.filter((year) => year <= lastClosedYear).sort((a, b) => a - b)) {
+    recordYearEndAwards(state, year);
+  }
+  state.career.lastAwardsYear = lastClosedYear;
+  for (const trophy of state.tournaments.trophies) archiveIsabuhayChampion(state, trophy);
+  scheduleYearEndAwards(state);
+  state.unlocks.events = MILESTONE_EVENTS.filter(({ unlock }) => unlock &&
+    state.studio.tier >= unlock.tier && state.studio.labelFame >= unlock.fame).map(({ id }) => id);
+  syncAchievements(state);
 }
 
 function isWorldMc(mc: unknown): boolean {
