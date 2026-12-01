@@ -8,6 +8,8 @@ import { Button, Modal } from '@/components/ui';
 import { StudioFloor } from './StudioFloor';
 import { StationPanel } from './StationPanel';
 import { StudioUpgradesPanel, StudioStaffPanel, StudioCombosPanel } from './StudioMetaPanels';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
 
 type StudioDockTab = 'station' | 'upgrades' | 'staff' | 'combos';
 
@@ -34,6 +36,7 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
   onOpenBattles: () => void;
   onOpenTournaments: () => void;
 }) {
+  const t = useText();
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
 
@@ -123,12 +126,12 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
         {feedback.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
         {feedback.message}
       </span>
-      <button
+          <button
         type="button"
         onClick={() => setFeedback(null)}
-        className="text-xs underline cursor-pointer"
+        className="min-h-11 px-2 text-xs underline cursor-pointer"
       >
-        Dismiss
+        {t('dismiss')}
       </button>
     </div>
   ) : null;
@@ -179,11 +182,17 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
       )}
 
       {dockTab === 'upgrades' && (
-        <StudioUpgradesPanel state={state} onActionFeedback={showFeedback} />
+        <>
+          <ContextTip topic={t('expand')}>{t('tipExpand')}</ContextTip>
+          <StudioUpgradesPanel state={state} onActionFeedback={showFeedback} />
+        </>
       )}
 
       {dockTab === 'staff' && (
-        <StudioStaffPanel state={state} onActionFeedback={showFeedback} />
+        <>
+          <ContextTip topic={t('staff')}>{t('tipStaff')}</ContextTip>
+          <StudioStaffPanel state={state} onActionFeedback={showFeedback} />
+        </>
       )}
 
       {dockTab === 'combos' && <StudioCombosPanel state={state} />}
@@ -192,7 +201,10 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
 
   return (
     <div className="space-y-3">
-      <h1 className="game-page-title">Studio Floor</h1>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <h1 className="game-page-title">{t('studioFloor')}</h1>
+        <ContextTip topic={t('studioFloor')}>{t('tipStudio')}</ContextTip>
+      </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(20rem,1fr)] lg:items-start">
         <div className="min-w-0 space-y-3">
           {(!dockOpen || desktop) && feedbackMessage}
@@ -206,13 +218,13 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
             onCancelPlacement={cancelPlacement}
           />
           <div className="grid grid-cols-4 gap-1.5" aria-label="Studio tools" role="group">
-            {STUDIO_TOOLS.map(({ id, label, title, icon: Icon }) => (
+            {STUDIO_TOOLS.map(({ id, title, icon: Icon }) => (
               <Button
                 key={id}
                 size="sm"
                 variant={desktop && dockTab === id ? 'primary' : 'outline'}
                 aria-pressed={desktop ? dockTab === id : undefined}
-                aria-label={title}
+                title={title}
                 className="min-w-0 flex-col gap-1 px-0.5 py-2 md:flex-row"
                 onClick={() => {
                   audioEngine.playSfx('click');
@@ -223,7 +235,7 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
                 }}
               >
                 <Icon />
-                {label}
+                {t(id === 'station' ? 'build' : id === 'upgrades' ? 'expand' : id)}
               </Button>
             ))}
           </div>
@@ -234,32 +246,32 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
                 <Disc3 aria-hidden="true" className="session-disc h-10 w-10 shrink-0 p-2 text-gold" />
                 <div>
                   <h2 className="font-game text-lg font-bold leading-tight">
-                    {rehearsal ? 'Rehearsal in progress' : !hasTrained ? 'Cut your first rehearsal' : 'Take the mic at Barangay Court'}
+                    {t(rehearsal ? 'rehearsal' : !hasTrained ? 'firstRehearsal' : 'firstShowcase')}
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {rehearsal
                       ? state.clock.paused
-                        ? 'The calendar is paused. Run the clock to finish the drill.'
-                        : `${Math.max(1, rehearsal.endTick - state.clock.totalTicks)} ticks left. MCs in rehearsal sit out showcases.`
+                        ? t('pausedDrill')
+                        : t('drillTime', { ticks: Math.max(1, rehearsal.endTick - state.clock.totalTicks) })
                       : !hasTrained
                         ? trainingStation
-                          ? 'Pick a station and run a drill to build your MC’s stats.'
-                          : 'Build a station to start training your MC.'
-                        : 'Your first showcase is free to book and earns a battle video.'}
+                          ? t('rehearsalHint')
+                          : t('stationHint')
+                        : t('firstBookingHint')}
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 px-3 pb-3 sm:p-4">
                 {rehearsal && state.clock.paused ? (
-                  <Button size="sm" onClick={() => actions.setSpeed(1)}><Play />Run clock</Button>
+                  <Button size="sm" onClick={() => actions.setSpeed(1)}><Play />{t('runClock')}</Button>
                 ) : (!hasTrained || rehearsal) && trainingStation ? (
                   <Button size="sm" onClick={() => handleSelectStation(trainingStation.id)}>
-                    <Wrench />{rehearsal ? 'View drill' : `Open ${STATION_DEFS[trainingStation.type].name}`}
+                    <Wrench />{rehearsal ? t('viewDrill') : t('openStation', { station: STATION_DEFS[trainingStation.type].name })}
                   </Button>
                 ) : null}
                 {!hasBattled && !rehearsal && (
                   <Button size="sm" variant={hasTrained || !trainingStation ? 'primary' : 'outline'} onClick={onOpenBattles}>
-                    <Mic />Book showcase
+                    <Mic />{t('bookShowcase')}
                   </Button>
                 )}
                 {hasBattled && !hasTrained && !rehearsal && (
@@ -273,7 +285,7 @@ export function StudioView({ onOpenBattles, onOpenTournaments }: {
           <Modal
             open={dockOpen}
             onClose={() => setDockOpen(false)}
-            title={selectedStation && dockTab === 'station' ? 'Station controls' : toolTitle}
+            title={selectedStation && dockTab === 'station' ? t('stationControls') : toolTitle}
             size="lg"
           >
             {feedbackMessage && <div className="mb-3">{feedbackMessage}</div>}

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useText } from '@/i18n';
 
 const SIZE_CLASSES = {
   sm: 'max-w-md',
@@ -30,6 +31,7 @@ export function Modal({
   footer,
   className,
 }: ModalProps) {
+  const t = useText();
   const titleId = React.useId();
   const descriptionId = React.useId();
   const dialogRef = React.useRef<HTMLDialogElement>(null);
@@ -89,8 +91,8 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close dialog"
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-secondary/70 text-foreground transition-colors hover:bg-accent cursor-pointer sm:size-9"
+            aria-label={t('closeDialog')}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-secondary/70 text-foreground transition-colors hover:bg-accent cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>

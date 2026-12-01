@@ -23,6 +23,8 @@ import type { GameState } from '@/types/game';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Badge, Button, Progress } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
 import { RankingsBoard } from './RankingsBoard';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { useText } from '@/i18n';
 
 type LogSubTab = 'overview' | 'achievements' | 'hall' | 'ledger' | 'combos' | 'calendar' | 'rankings';
 
@@ -118,6 +120,7 @@ function HallOfFame({ state }: { state: GameState }) {
 }
 
 export function CareerLogView() {
+  const t = useText();
   const state = useGame((s) => s.state);
   const [subTab, setSubTab] = useState<LogSubTab>('overview');
 
@@ -131,9 +134,10 @@ export function CareerLogView() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="game-page-title">
-            Almanac &amp; Finances
-          </h1>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <h1 className="game-page-title">{t('almanacCash')}</h1>
+            <ContextTip topic={t('almanac')}>{t('tipCareer')}</ContextTip>
+          </div>
           <p className="text-xs sm:text-sm text-muted-foreground">
             Label records, career honours, finances, and the event calendar.
           </p>

@@ -41,6 +41,9 @@ import type {
 import { ScorecardDetails } from './ScorecardModal';
 import { JudgePanel, PenGamePrep } from './PenGamePrep';
 import { RhythmWindow } from './RhythmWindow';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { useInterfaceSettings, useText } from '@/i18n';
+import { BAR_LINES } from '@/data/bars';
 
 export interface BattleStageProps {
   onClose?: () => void;
@@ -57,6 +60,13 @@ const STAT_LABELS: Record<CoreStatKey, string> = {
   presence: 'Presence',
   stamina: 'Stamina',
 };
+const barLanguages = new Map(BAR_LINES.map((bar) => [bar.id, bar.language]));
+const barLanguageTag = { english: 'en', tagalog: 'tl', taglish: 'fil', bisaya: 'ceb', ilonggo: 'hil' };
+
+function barLang(event: BattleEvent) {
+  const language = event.barId ? barLanguages.get(event.barId) : undefined;
+  return language ? barLanguageTag[language] : undefined;
+}
 
 function resolveEmoteForEvent(
   ev: BattleEvent | undefined,
@@ -158,6 +168,7 @@ function SignedHypeMeter({
     <div className="rounded-md border border-border bg-card px-3 py-2.5 space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
         <span className="font-[family-name:var(--font-game)] font-semibold text-teal truncate max-w-[38%]">
+          <span className="side-shape" data-side="A" aria-hidden="true" />
           {sideAName}
         </span>
         <span className="font-[family-name:var(--font-pixel)] text-[11px] text-foreground">
@@ -175,6 +186,7 @@ function SignedHypeMeter({
           </span>
         </span>
         <span className="font-[family-name:var(--font-game)] font-semibold text-crimson truncate max-w-[38%] text-right">
+          <span className="side-shape" data-side="B" aria-hidden="true" />
           {sideBName}
         </span>
       </div>
@@ -252,6 +264,8 @@ export function BattleStage({
   replayResult,
   className,
 }: BattleStageProps) {
+  const t = useText();
+  const reduceFlashing = useInterfaceSettings((settings) => settings.reduceFlashing);
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
   const [replayCursor, setReplayCursor] = useState(0);
@@ -276,6 +290,7 @@ export function BattleStage({
   const prevCursorRef = useRef<number>(0);
   const prevBattleIdRef = useRef<string | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
+  const tacticHeading = useRef<HTMLHeadingElement>(null);
 
   const reducedMotion = systemReducedMotion || Boolean(state?.settings.reducedMotion);
   const muted = state?.settings.muted ?? false;
@@ -337,6 +352,11 @@ export function BattleStage({
   const battleId = battle?.setup.id;
   const round = battle?.currentRound;
   const phase = battle?.phase;
+  useEffect(() => {
+    if (phase === 'choose_tactic' && document.activeElement === document.body) {
+      tacticHeading.current?.focus();
+    }
+  }, [phase]);
   const { style: beatStyle, bpm: beatBpm } = currentBeat;
   const onBeat = useCallback((index: number) => {
     beatStartedAt.current = performance.now();
@@ -536,7 +556,7 @@ export function BattleStage({
             onClick={onClose}
             className="rounded border border-border bg-secondary px-4 py-2 font-[family-name:var(--font-game)] text-sm text-foreground hover:bg-accent"
           >
-            Back to Matchmaking
+            {t('backMatchmaking')}
           </button>
         )}
       </div>
@@ -554,7 +574,9 @@ export function BattleStage({
         <header className="game-case px-3 py-2.5 sm:px-4">
           <h2 className="game-page-title">{venue?.name ?? 'Battle Stage'}</h2>
           <p className="mt-1 wrap-break-word font-game text-lg">
-            <strong className="text-teal">{sideA.displayName}</strong> vs <strong className="text-crimson">{sideB.displayName}</strong>
+            <strong className="text-teal"><span className="side-shape" data-side="A" aria-hidden="true" />{sideA.displayName}</strong>
+            {' vs '}
+            <strong className="text-crimson"><span className="side-shape" data-side="B" aria-hidden="true" />{sideB.displayName}</strong>
           </p>
         </header>
         {errorMsg && <p role="alert" className="game-case p-3 text-crimson">{errorMsg}</p>}
@@ -622,7 +644,7 @@ export function BattleStage({
               {venue?.name ?? 'FLIPTOP STAGE'}
             </h2>
             <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-xs text-foreground tabular-nums">
-              {battle.currentRound === 4 ? 'Overtime' : `Round ${battle.currentRound}/3`}
+              {battle.currentRound === 4 ? t('overTime') : t('round', { number: battle.currentRound }) + '/3'}
             </span>
             <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-xs text-muted-foreground">
               {battle.setup.format}
@@ -640,7 +662,7 @@ export function BattleStage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {replayResult && <Button variant="outline" onClick={onClose}>Back to History</Button>}
+          {replayResult && <Button variant="outline" onClick={onClose}>{t('backHistory')}</Button>}
           {/* Beat / BPM badge */}
           <div
             className={cn(
@@ -666,7 +688,7 @@ export function BattleStage({
             type="button"
             onClick={toggleMute}
             className="inline-flex size-11 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent"
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            aria-label={t(muted ? 'unmuteAudio' : 'muteAudio')}
             title={muted ? 'Unmute audio' : 'Mute audio'}
           >
             {muted ? <VolumeX className="h-4 w-4 text-crimson" /> : <Volume2 className="h-4 w-4 text-teal" />}
@@ -695,7 +717,7 @@ export function BattleStage({
               beatPhase={beatPhase}
               reducedMotion={reducedMotion}
               paused={playbackPaused}
-              impact={latestEvent && (latestEvent.impact >= 0.7 || latestEvent.kind === 'choke') ? latestEvent.id : undefined}
+              impact={!reduceFlashing && latestEvent && (latestEvent.impact >= 0.7 || latestEvent.kind === 'choke') ? latestEvent.id : undefined}
               className="h-full w-full"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-ink/45 via-transparent to-ink/15" />
@@ -720,7 +742,7 @@ export function BattleStage({
                 className={cn(
                   'arena-stamp px-3 py-1 font-pixel text-sm sm:text-base',
                   getCalloutTone(latestEvent),
-                  !reducedMotion && latestEvent && latestEvent.impact >= 0.7 && 'battle-impact',
+                  !reducedMotion && !reduceFlashing && latestEvent && latestEvent.impact >= 0.7 && 'battle-impact',
                 )}
               >
                 {overlayCallout}
@@ -734,7 +756,7 @@ export function BattleStage({
               <img key={latestEvent?.id} alt="Host" src={host.src} className={cn('pixel', !reducedMotion &&
                 hostCall && 'host-call')} />
             </div>}
-            {!reducedMotion && ['On beat!', 'Live flip!'].includes(latestEvent?.popup ?? '') && <div aria-hidden="true" className="crowd-confetti">{Array.from({length: 12}, (_, i) =>
+            {!reducedMotion && !reduceFlashing && ['On beat!', 'Live flip!'].includes(latestEvent?.popup ?? '') && <div aria-hidden="true" className="crowd-confetti">{Array.from({length: 12}, (_, i) =>
               <i key={i} style={{left: (8 + i * 7) + '%', top: (12 + i % 3 * 8) + '%'}} />)}</div>}
             {/* Side A Corner */}
             <div className="flex min-w-0 flex-col items-start gap-2">
@@ -755,7 +777,7 @@ export function BattleStage({
                       {isActiveSpeaker && latestEvent && (
                         <div key={latestEvent.id} className="spitter-bubble" data-pulse={isBeatPulse && !reducedMotion}>
                           <EmoteSprite kind={activeEmote ?? 'bars'} scale={1} />
-                          <span>{latestEvent.text}</span>
+                          <span lang={barLang(latestEvent)}>{latestEvent.text}</span>
                         </div>
                       )}
                       <div
@@ -775,6 +797,7 @@ export function BattleStage({
                       </div>
                       <div className="mt-1.5 w-full rounded border border-border bg-card px-1.5 py-1 sm:px-2">
                         <div className="truncate font-[family-name:var(--font-game)] text-xs font-semibold text-teal">
+                          <span className="side-shape" data-side="A" aria-hidden="true" />
                           {mc.stageName}
                         </div>
                         <div className="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
@@ -816,7 +839,7 @@ export function BattleStage({
                       {isActiveSpeaker && latestEvent && (
                         <div key={latestEvent.id} className="spitter-bubble" data-pulse={isBeatPulse && !reducedMotion}>
                           <EmoteSprite kind={activeEmote ?? 'bars'} scale={1} />
-                          <span>{latestEvent.text}</span>
+                          <span lang={barLang(latestEvent)}>{latestEvent.text}</span>
                         </div>
                       )}
                       <div
@@ -836,6 +859,7 @@ export function BattleStage({
                       </div>
                       <div className="mt-1.5 w-full rounded border border-border bg-card px-1.5 py-1 sm:px-2">
                         <div className="truncate font-[family-name:var(--font-game)] text-xs font-semibold text-crimson text-right">
+                          <span className="side-shape" data-side="B" aria-hidden="true" />
                           {mc.stageName}
                         </div>
                         <div className="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
@@ -901,7 +925,7 @@ export function BattleStage({
                     </span>
                   )}
                 </div>
-                <p className="wrap-break-word text-sm sm:text-base font-medium text-foreground leading-relaxed">
+                <p lang={barLang(latestEvent)} className="wrap-break-word text-sm sm:text-base font-medium text-foreground leading-relaxed">
                   “{latestEvent.text}”
                 </p>
               </div>
@@ -937,11 +961,19 @@ export function BattleStage({
 
       {/* PHASE 1: Round Strategy Picker */}
       {showStrategyPanel && (
-        <div className="game-case space-y-3 p-3 sm:p-4">
+        <div className="game-case space-y-3 p-3 sm:p-4" onKeyDown={(event) => {
+          if (!/^[1-6]$/.test(event.key) || event.altKey || event.ctrlKey || event.metaKey ||
+              event.shiftKey || event.repeat || event.nativeEvent.isComposing) return;
+          const tactic = availableTactics[Number(event.key) - 1];
+          if (tactic) {
+            event.preventDefault();
+            handleChooseTactic(tactic.id);
+          }
+        }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-game text-xl font-bold text-foreground sm:text-2xl">
-                Pick a tactic · {battle.currentRound === 4 ? 'Overtime' : `Round ${battle.currentRound}`}
+              <h3 ref={tacticHeading} tabIndex={-1} aria-describedby="tactic-keys" className="font-game text-xl font-bold text-foreground sm:text-2xl">
+                {t('chooseTactic')} · {battle.currentRound === 4 ? t('overTime') : t('round', { number: battle.currentRound })}
               </h3>
               <p className="text-sm text-muted-foreground">
                 {battle.currentRound === 4
@@ -953,7 +985,7 @@ export function BattleStage({
               )}
             </div>
             <Button variant="outline" aria-pressed={manualTiming} onClick={() => setManualTiming(!manualTiming)}>
-              {manualTiming ? 'Manual timing' : 'Auto timing'}
+              {t(manualTiming ? 'manualTiming' : 'autoTiming')}
             </Button>
             {(battle.phase === 'intro' || battle.phase === 'face_off') && (
               <button
@@ -967,8 +999,14 @@ export function BattleStage({
             )}
           </div>
 
+          <p id="tactic-keys" className="text-sm text-muted-foreground">{t('tacticKeys')}</p>
+          <div className="flex flex-wrap items-start gap-x-3">
+            <div className="flex items-center gap-1"><span>{t('tactics')}</span><ContextTip topic={t('tactics')}>{t('tipTactics')}</ContextTip></div>
+            <div className="flex items-center gap-1"><span>{t('stamina')}</span><ContextTip topic={t('stamina')}>{t('tipStamina')}</ContextTip></div>
+            <div className="flex items-center gap-1"><span>{t('choke')}</span><ContextTip topic={t('choke')}>{t('tipChoke')}</ContextTip></div>
+          </div>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-            {availableTactics.map((tactic) => {
+            {availableTactics.map((tactic, index) => {
               const beatsNames = availableTactics.filter((entry) => beatsTactic(tactic.id, entry.id))
                 .map((entry) => entry.name)
                 .join(', ');
@@ -993,6 +1031,8 @@ export function BattleStage({
                 <button
                   key={tactic.id}
                   type="button"
+                  aria-keyshortcuts={index < 6 ? String(index + 1) : undefined}
+                  data-guide-target={index === 0 ? 'tactic' : undefined}
                   onClick={() => handleChooseTactic(tactic.id)}
                   className={cn(
                     'group flex min-w-0 flex-col justify-between rounded-md border border-border bg-secondary/45 p-2.5 text-left transition-colors hover:border-gold hover:bg-secondary focus-visible:outline-2 sm:p-3',
@@ -1002,22 +1042,23 @@ export function BattleStage({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="font-game text-base font-semibold leading-none text-foreground group-hover:text-gold sm:text-lg">
+                        {index < 6 && <kbd aria-hidden="true" className="mr-1 rounded border border-input bg-card px-1 text-xs">{index + 1}</kbd>}
                         {tactic.name}
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
                         {fitsBeat && (
                           <span className="rounded bg-teal px-1.5 py-0.5 text-xs font-semibold leading-tight text-cream">
-                            Beat fit
+                            {t('beatFit')}
                           </span>
                         )}
                         {favoredBySide && (
                           <span className="hidden rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 text-xs font-medium text-gold sm:inline">
-                            Style Fit
+                            {t('styleFit')}
                           </span>
                         )}
                         {!isKnown && (
                           <span className="hidden rounded border border-border bg-card px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">
-                            Freestyled
+                            {t('freestyle')}
                           </span>
                         )}
                       </div>
@@ -1035,14 +1076,14 @@ export function BattleStage({
                         {STAT_LABELS[tactic.secondaryStat]}
                       </span>
                       <span className="font-semibold text-muted-foreground">
-                        {tactic.staminaCost} stamina
+                        {t('stamina')} −{tactic.staminaCost}
                       </span>
                     </div>
                     <div className="hidden sm:flex">
-                      <span className="text-teal">Beats: {beatsNames}</span>
+                      <span className="text-teal">{t('strongAgainst', { names: beatsNames })}</span>
                     </div>
                     <div className="hidden sm:flex">
-                      <span className="text-crimson">Weak: {weakNames}</span>
+                      <span className="text-crimson">{t('weakAgainst', { names: weakNames })}</span>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-x-2">
                       <span className="hidden items-center gap-1 text-muted-foreground sm:inline-flex">
@@ -1056,7 +1097,7 @@ export function BattleStage({
                         )}
                       >
                         {highChokeWarning && <AlertTriangle className="h-3 w-3" />}
-                        {highChokeWarning ? 'Choke risk' : `+${tactic.chokeModifier}% choke`}
+                        {t('choke')}{!highChokeWarning && ` +${tactic.chokeModifier}%`}
                       </span>
                     </div>
                   </div>
@@ -1065,7 +1106,7 @@ export function BattleStage({
             })}
           </div>
           <details className="rounded border border-border bg-muted px-3 sm:hidden">
-            <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-teal">Tactic guide</summary>
+            <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-teal">{t('tacticGuide')}</summary>
             <dl className="space-y-3 pb-3 text-sm">
               {availableTactics.map((tactic) => (
                 <div key={tactic.id}>
@@ -1105,7 +1146,7 @@ export function BattleStage({
               <>
                 {!replayResult && (
                   <Button variant="outline" aria-pressed={manualTiming} onClick={() => setManualTiming(!manualTiming)}>
-                    {manualTiming ? 'Manual timing' : 'Auto timing'}
+                    {t(manualTiming ? 'manualTiming' : 'autoTiming')}
                   </Button>
                 )}
                 <button
@@ -1116,12 +1157,12 @@ export function BattleStage({
                   {playbackPaused ? (
                     <>
                       <Play className="h-3.5 w-3.5 text-teal" />
-                      Resume
+                      {t('resume')}
                     </>
                   ) : (
                     <>
                       <Pause className="h-3.5 w-3.5 text-gold" />
-                      Pause
+                      {t('pause')}
                     </>
                   )}
                 </button>
@@ -1147,7 +1188,7 @@ export function BattleStage({
                   className="inline-flex min-h-11 items-center gap-1 rounded border border-border bg-secondary px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
                 >
                   <StepForward className="h-3.5 w-3.5" />
-                  Next
+                  {t('next')}
                 </button>
 
                 {!replayResult && <button
@@ -1156,7 +1197,7 @@ export function BattleStage({
                   className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/50 bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:bg-accent"
                 >
                   <SkipForward className="h-3.5 w-3.5" />
-                  Skip Round
+                  {t('skipRound')}
                 </button>}
               </>
             )}
@@ -1198,7 +1239,7 @@ export function BattleStage({
                     onClick={onClose}
                     className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
                   >
-                    Back to Matchmaking
+                    {t('backMatchmaking')}
                   </button>
                 </div>
               )}
@@ -1220,7 +1261,7 @@ export function BattleStage({
                   className="inline-flex min-h-11 items-center gap-2 rounded border border-gold/60 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
                 >
                   <Trophy className="h-4 w-4" />
-                  Reveal Official Verdict
+                  {t('revealVerdict')}
                 </button>
               </div>
 
@@ -1275,18 +1316,18 @@ export function BattleStage({
       <div className="rounded-md border border-border bg-card p-3 space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
-            {replayResult ? 'Replay Feed' : 'Live Battle Feed'}
+            {t(replayResult ? 'replayFeed' : 'liveFeed')}
           </h3>
           <span className="text-xs text-muted-foreground tabular-nums">
             {revealedEvents.length} lines
           </span>
         </div>
 
-        <div ref={logRef} className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+        <div ref={logRef} role="log" aria-label={t('log')} aria-live="polite" aria-relevant="additions" tabIndex={0} className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
           {revealedEvents.length === 0 ? (
             <div className="flex items-center gap-2 rounded border border-border/70 bg-secondary/30 px-3 py-3 text-xs text-muted-foreground">
               <Sparkles className="h-3.5 w-3.5 text-gold" />
-              Waiting for Round {battle.currentRound} mic check...
+              {t('waitingForRound', { number: battle.currentRound })}
             </div>
           ) : (
             revealedEvents.map((ev) => {
@@ -1311,6 +1352,7 @@ export function BattleStage({
                         {ev.round === 4 ? 'OT' : `R${ev.round}`}
                       </span>
                       <span className="font-[family-name:var(--font-game)] font-semibold">
+                        {ev.side && <span className="side-shape" data-side={ev.side} aria-hidden="true" />}
                         {speaker}
                       </span>
                       {ev.popup && (
@@ -1319,7 +1361,7 @@ export function BattleStage({
                         </span>
                       )}
                     </div>
-                    <p className="wrap-break-word leading-snug">{ev.text}</p>
+                    <p lang={barLang(ev)} className="wrap-break-word leading-snug">{ev.text}</p>
                   </div>
                   {ev.hypeDelta !== 0 && (
                     <span className="shrink-0 font-[family-name:var(--font-game)] tabular-nums">

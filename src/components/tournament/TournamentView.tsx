@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -33,8 +33,12 @@ import type {
 } from '@/types/game';
 import { ScorecardModal } from '@/components/battle';
 import { Button, Modal } from '@/components/ui';
-import { BracketTree } from './BracketTree';
 import { NewGamePlus } from './NewGamePlus';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { ListBoundary, ListFeedback } from '@/components/ui/ListFeedback';
+
+const BracketTree = lazy(() => import('./BracketTree').then(({ BracketTree }) => ({ default: BracketTree })));
 
 export interface TournamentViewProps {
   onBattleStarted?: () => void;
@@ -78,6 +82,7 @@ export function TournamentView({
   onBattleStarted,
   className,
 }: TournamentViewProps) {
+  const t = useText();
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
 
@@ -224,9 +229,12 @@ export function TournamentView({
       {/* Header & Sub-Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
         <div>
-          <h2 className="game-page-title">
-            TOURNAMENTS &amp; BRACKETS
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <h1 className="game-page-title">{t('tournamentBrackets')}</h1>
+            <ContextTip topic={t(subTab === 'bracket' ? 'bracket' : 'leagues')}>
+              {t(subTab === 'bracket' ? 'tipBracket' : 'tipLeagues')}
+            </ContextTip>
+          </div>
           <p className="text-sm text-muted-foreground">
             Compete in seasonal FlipTop brackets from Barangay Cyphers up to Araneta Coliseum.
           </p>
@@ -245,7 +253,7 @@ export function TournamentView({
             )}
           >
             <Calendar className="h-3.5 w-3.5" />
-            Leagues
+            {t('leagues')}
           </button>
           <button
             type="button"
@@ -259,9 +267,9 @@ export function TournamentView({
             )}
           >
             <GitBranch className="h-3.5 w-3.5" />
-            Bracket
+            {t('bracket')}
             {instancesList.some((i) => getNextPlayerMatch(i, state)) && (
-              <span className="h-2 w-2 rounded-full bg-teal" />
+              <Check aria-label="Match ready" className="size-4 shrink-0 text-teal" />
             )}
           </button>
           <button
@@ -276,7 +284,7 @@ export function TournamentView({
             )}
           >
             <Trophy className="h-3.5 w-3.5" />
-            Trophies
+            {t('trophies')}
           </button>
         </div>
       </div>
@@ -505,18 +513,13 @@ export function TournamentView({
           {instancesList.length === 0 ? (
             <div className="rounded-md border border-border bg-card p-8 text-center space-y-3">
               <GitBranch className="mx-auto h-8 w-8 text-muted-foreground" />
-              <h3 className="font-[family-name:var(--font-pixel)] text-base text-foreground">
-                No Active Brackets Yet
-              </h3>
-              <p className="mx-auto max-w-md text-sm text-muted-foreground">
-                Register an MC in the Leagues tab or advance calendar weeks for seasonal brackets to kick off.
-              </p>
+              <ListFeedback kind="empty">{t('noBrackets')}</ListFeedback>
               <button
                 type="button"
                 onClick={() => setSubTab('leagues')}
                 className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
               >
-                Browse Leagues
+                {t('browseLeagues')}
               </button>
             </div>
           ) : (
@@ -568,16 +571,19 @@ export function TournamentView({
                   )}
                 </div>
 
-                <BracketTree
+                <ListBoundary error={t('brokenBracket')}><BracketTree
                   instance={activeInstance}
                   tournamentDef={activeDef}
                   mcs={state.mcs}
                   nextPlayerMatchId={activeNextMatch?.id}
                   onPlayMatch={handlePlayTournamentMatch}
                   onInspectResult={handleInspectMatchResult}
-                />
+                /></ListBoundary>
               </>
             )
+          )}
+          {instancesList.length > 0 && (!activeInstance || !activeDef) && (
+            <ListFeedback kind="error">{t('brokenBracket')}</ListFeedback>
           )}
         </div>
       )}

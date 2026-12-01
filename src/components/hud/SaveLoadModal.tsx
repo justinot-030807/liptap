@@ -1,18 +1,28 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Save, FolderOpen, Trash2, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useGame } from '@/engine';
 import { audioEngine } from '@/audio';
-import type { SaveSlotId } from '@/types/game';
+import type { SaveSlotId, SaveSlotSummary } from '@/types/game';
+import { loadFromSlot } from '@/engine/persistence';
 import { formatPeso } from '@/lib/utils';
 import { Modal, Button, Badge } from '@/components/ui';
 import { formatGameDate, formatPlayTime } from '@/components/ui/gameLabels';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { ListFeedback } from '@/components/ui/ListFeedback';
 
-const SLOTS: { id: SaveSlotId; label: string }[] = [
-  { id: 'auto', label: 'Autosave Slot' },
-  { id: 'slot-1', label: 'Save Slot 1' },
-  { id: 'slot-2', label: 'Save Slot 2' },
-  { id: 'slot-3', label: 'Save Slot 3' },
-];
+const SLOTS: SaveSlotId[] = ['auto', 'slot-1', 'slot-2', 'slot-3'];
+
+export function readSaveList(listSaves: () => SaveSlotSummary[]) {
+  const saves = listSaves();
+  const bySlot = new Map(saves.map((save) => [save.slotId, save]));
+  const broken = new Set(SLOTS.filter((id) => {
+    if (bySlot.has(id)) return false;
+    const result = loadFromSlot(id);
+    return !result.ok && result.code !== 'not_found';
+  }));
+  return { saves, bySlot, broken };
+}
 
 export interface SaveLoadModalProps {
   open: boolean;
@@ -22,18 +32,36 @@ export interface SaveLoadModalProps {
 }
 
 export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModalProps) {
+  const t = useText();
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [refreshTick, setRefreshTick] = useState(0);
+  const [slots, setSlots] = useState<ReturnType<typeof readSaveList> | null>(null);
+  const [listError, setListError] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<SaveSlotId | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Read slots fresh whenever modal opens or mutates
-  const saves = open ? actions.listSaves() : [];
-  void refreshTick;
-  const bySlot = new Map(saves.map((s) => [s.slotId, s]));
+  useEffect(() => {
+    if (!open) {
+      setSlots(null);
+      setListError(false);
+      setConfirmDelete(null);
+      setFeedback(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        setSlots(readSaveList(actions.listSaves));
+        setListError(false);
+      } catch {
+        setListError(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [actions, open, refreshTick]);
 
   const handleSave = (slotId: SaveSlotId) => {
     audioEngine.playSfx('click');
@@ -86,6 +114,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
 
   const handleImportFile = async (file: File | undefined) => {
     if (!file) return;
+    setImporting(true);
     try {
       const text = await file.text();
       const parsed: unknown = JSON.parse(text);
@@ -100,6 +129,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
     } catch {
       setFeedback({ ok: false, text: 'Invalid JSON file. Choose a valid LIPTAP save export.' });
     } finally {
+      setImporting(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -108,7 +138,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
     <Modal
       open={open}
       onClose={onClose}
-      title="Save & Load Career"
+      title={t('saves')}
       description="Manage local browser slots or back up your label as JSON."
       size="lg"
       footer={
@@ -117,19 +147,20 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
             {!loadOnly && state && (
               <Button variant="secondary" size="sm" onClick={handleExport}>
                 <Download />
-                Export JSON
+                {t('exportSave')}
               </Button>
             )}
             <Button
               variant="outline"
               size="sm"
+              disabled={importing}
               onClick={() => {
                 audioEngine.playSfx('click');
                 fileRef.current?.click();
               }}
             >
               <Upload />
-              Import JSON
+              {t(importing ? 'importing' : 'importSave')}
             </Button>
             <input
               ref={fileRef}
@@ -140,12 +171,17 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
             />
           </div>
           <Button variant="ghost" size="sm" onClick={onClose}>
-            Close
+            {t('close')}
           </Button>
         </div>
       }
     >
       <div className="space-y-3">
+        <ContextTip topic={t('saves')}>{t('tipSaves')}</ContextTip>
+        {((!slots && !listError) || importing) && <ListFeedback kind="loading" />}
+        {(listError || Boolean(slots?.broken.size)) && (
+          <ListFeedback kind="error" retry={() => setRefreshTick((n) => n + 1)}>{t('brokenSaves')}</ListFeedback>
+        )}
         {feedback && (
           <div
             role="status"
@@ -160,10 +196,12 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
           </div>
         )}
 
-        <div className="grid gap-2.5">
-          {SLOTS.map(({ id, label }) => {
-            const summary = bySlot.get(id);
+        {slots && <div className="grid gap-2.5">
+          {SLOTS.map((id, index) => {
+            const summary = slots.bySlot.get(id);
+            const corrupt = slots.broken.has(id);
             const isAuto = id === 'auto';
+            const label = isAuto ? t('autoSlot') : t('saveSlot', { number: index });
             return (
               <div
                 key={id}
@@ -180,7 +218,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
                         <Badge variant="muted">{formatGameDate(summary.date)}</Badge>
                       </>
                     ) : (
-                      <Badge variant="outline">Empty</Badge>
+                      !corrupt && <Badge variant="outline">{t('empty')}</Badge>
                     )}
                   </div>
 
@@ -193,7 +231,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
                       <span>{formatPlayTime(summary.playTimeSeconds)}</span>
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground">No career stored in this slot yet.</p>
+                    <p className="text-xs text-muted-foreground">{t(corrupt ? 'brokenSaves' : 'emptySlot')}</p>
                   )}
                 </div>
 
@@ -201,23 +239,23 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
                   {!loadOnly && state && !isAuto && (
                     <Button variant="primary" size="xs" onClick={() => handleSave(id)}>
                       <Save />
-                      Save
+                      {t('save')}
                     </Button>
                   )}
                   {summary && (
                     <Button variant="teal" size="xs" onClick={() => handleLoad(id)}>
                       <FolderOpen />
-                      Load
+                      {t('load')}
                     </Button>
                   )}
-                  {summary &&
+                  {(summary || corrupt) &&
                     (confirmDelete === id ? (
                       <div className="flex items-center gap-1">
                         <Button variant="destructive" size="xs" onClick={() => handleDelete(id)}>
-                          Confirm
+                          {t('confirm')}
                         </Button>
                         <Button variant="ghost" size="xs" onClick={() => setConfirmDelete(null)}>
-                          Cancel
+                          {t('cancel')}
                         </Button>
                       </div>
                     ) : (
@@ -234,7 +272,7 @@ export function SaveLoadModal({ open, onClose, loadOnly = false }: SaveLoadModal
               </div>
             );
           })}
-        </div>
+        </div>}
       </div>
     </Modal>
   );

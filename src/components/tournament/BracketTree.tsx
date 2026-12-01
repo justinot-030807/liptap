@@ -2,6 +2,8 @@ import { Crown, MapPin, Play, Swords } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, VENUES_BY_ID } from '@/data';
 import { cn } from '@/lib/utils';
 import { McPortrait, McSprite, TrophySprite } from '@/sprites';
+import { useText } from '@/i18n';
+import { ListFeedback } from '@/components/ui/ListFeedback';
 import type {
   BracketEntrant,
   BracketMatch,
@@ -61,7 +63,7 @@ function MatchNodeCard({
             : entrant?.isPlayer
               ? 'bg-teal/10 text-teal'
               : isEliminated
-                ? 'text-muted-foreground/65'
+                ? 'text-muted-foreground'
                 : 'text-foreground',
         )}
       >
@@ -170,7 +172,10 @@ export function BracketTree({
   onInspectResult,
   className,
 }: BracketTreeProps) {
+  const t = useText();
   const entrantMap = new Map(instance.entrants.map((e) => [e.id, e]));
+  const missingEntrant = instance.matches.some((match) =>
+    [match.entrantA, match.entrantB, match.winner].some((id) => id && !entrantMap.has(id)));
   const rounds = instance.rounds;
 
   const matchesByRound = rounds.map((roundName) =>
@@ -189,13 +194,19 @@ export function BracketTree({
     ? championEntrant.mcIds.map((id) => mcs[id]).filter(Boolean)
     : [];
 
+  if (!instance.matches.length) return <ListFeedback kind="empty">{t('emptyBracket')}</ListFeedback>;
+
   return (
     <div
+      role="region"
+      aria-label={t('bracket')}
+      tabIndex={0}
       className={cn(
         'w-full overflow-x-auto rounded-md border border-border bg-background/70 p-3 sm:p-4',
         className,
       )}
     >
+      {missingEntrant && <ListFeedback kind="error">{t('brokenBracket')}</ListFeedback>}
       <div className="inline-flex min-w-full items-stretch">
         {rounds.map((roundName, rIdx) => {
           const roundMatches = matchesByRound[rIdx] ?? [];

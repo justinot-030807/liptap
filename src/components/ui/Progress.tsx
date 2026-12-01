@@ -42,7 +42,7 @@ export function Progress({
   return (
     <div
       role="progressbar"
-      aria-valuenow={Math.round(value + Math.max(0, bonusValue))}
+      aria-valuenow={Math.round(Math.min(safeMax, Math.max(0, value + Math.max(0, bonusValue))))}
       aria-valuemin={0}
       aria-valuemax={safeMax}
       className={cn(

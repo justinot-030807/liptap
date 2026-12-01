@@ -1,7 +1,7 @@
 import { DossierNavigation } from '@/components/hud/DossierNavigation';
-import { useContext, useEffect, useRef, useMemo, useState } from 'react';
+import { useContext, useEffect, useRef, useMemo, useState, type KeyboardEvent } from 'react';
 import { Move, Plus, Sparkles, Mic } from 'lucide-react';
-import { uiBorderImageStyle } from '@/assets/artManifest';
+import { KEY_ART, uiBorderImageStyle } from '@/assets/artManifest';
 import { useGame, getMcById } from '@/engine';
 import { DRILLS_BY_ID, STATION_DEFS, STUDIO_TIERS } from '@/data';
 import { createRng } from '@/lib/rng';
@@ -10,6 +10,7 @@ import type { EmoteKind } from '@/types/media';
 import type { Appearance, Mood, GameState, GridPoint, StationType, StudioStation } from '@/types/game';
 import { Badge, Progress } from '@/components/ui';
 import { canPlaceAt } from './studioGrid';
+import { useText } from '@/i18n';
 
 const STATION_EMOTES: Record<StationType, EmoteKind> = {
   writing_desk: 'idea',
@@ -73,11 +74,13 @@ export function StudioFloor({
   onClickEmptyTile,
   onCancelPlacement,
 }: StudioFloorProps) {
+  const t = useText();
   const popups = useTrainingPopups();
   const peakViews = Object.values(state.videos).reduce((max, v) => Math.max(max, v.views), 0);
   const [talkingTo, setTalkingTo] = useState<string | null>(null);
   const dossier = useContext(DossierNavigation);
   const [hoverTile, setHoverTile] = useState<GridPoint | null>(null);
+  const [focusedTile, setFocusedTile] = useState<GridPoint>({ x: 0, y: 0 });
 
   const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
   const { w, h } = tierDef.gridSize;
@@ -141,7 +144,102 @@ export function StudioFloor({
     ? `Choose a tile for the ${STATION_DEFS[pendingBuildType].name}`
     : movingStationId
       ? 'Choose an open destination for this station'
-      : 'Select a station to train or an empty tile to build';
+      : t('floorHint');
+  const guideStation = state.studio.stations.find((station) => station.type === 'writing_desk') ?? state.studio.stations[0];
+  const buttonPosition = ({ x, y }: GridPoint) => {
+    const station = occupiedCells.get(`${x},${y}`);
+    return station && station.id !== movingStationId ? station.position : { x, y };
+  };
+  const tabStop = buttonPosition({ x: Math.min(focusedTile.x, w - 1), y: Math.min(focusedTile.y, h - 1) });
+  const tabIndex = (x: number, y: number) => x === tabStop.x && y === tabStop.y ? 0 : -1;
+  const handleGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    const x = Number(event.target.dataset.column);
+    const y = Number(event.target.dataset.row);
+    const station = occupiedCells.get(`${x},${y}`);
+    const foot = station && station.id !== movingStationId ? STATION_DEFS[station.type].footprint : { w: 1, h: 1 };
+    let destination: GridPoint;
+    switch (event.key) {
+      case 'ArrowRight': destination = { x: x + foot.w, y }; break;
+      case 'ArrowLeft': destination = { x: x - 1, y }; break;
+      case 'ArrowDown': destination = { x, y: y + foot.h }; break;
+      case 'ArrowUp': destination = { x, y: y - 1 }; break;
+      case 'Home': destination = { x: 0, y: event.ctrlKey ? 0 : y }; break;
+      case 'End': destination = { x: w - 1, y: event.ctrlKey ? h - 1 : y }; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (destination.x < 0 || destination.x >= w || destination.y < 0 || destination.y >= h) return;
+    const next = buttonPosition(destination);
+    event.currentTarget.querySelector<HTMLButtonElement>(`[data-column="${next.x}"][data-row="${next.y}"]`)?.focus();
+  };
+
+  const movingStation = state.studio.stations.find((station) => station.id === movingStationId);
+
+  const renderStation = (station: StudioStation, moving = false) => {
+    const def = STATION_DEFS[station.type];
+    const session = activeSessionByStation.get(station.id);
+    const trainingMc = session ? getMcById(state, session.mcId) : undefined;
+    const drill = session ? DRILLS_BY_ID[session.drillId] : undefined;
+    const isSelected = station.id === selectedStationId;
+    const { x, y } = station.position;
+
+    const pct = session
+      ? Math.max(
+          4,
+          Math.min(
+            100,
+            Math.round(
+              ((state.clock.totalTicks - session.startTick) /
+                Math.max(1, session.endTick - session.startTick)) *
+                100,
+            ),
+          ),
+        )
+      : 0;
+
+    return (
+      <button
+        type="button"
+        disabled={moving}
+        aria-hidden={moving || undefined}
+        data-column={x}
+        data-row={y}
+        data-guide-target={!moving && station.id === guideStation?.id ? 'desk' : undefined}
+        tabIndex={tabIndex(x, y)}
+        onFocus={() => setFocusedTile({ x, y })}
+        onClick={() => onSelectStation(station.id)}
+        aria-label={`${def.name} Level ${station.level}`}
+        aria-pressed={isSelected}
+        style={{
+          zIndex: (station.position.y + def.footprint.h) * 100,
+          gridColumn: `${station.position.x + 1} / span ${def.footprint.w}`,
+          gridRow: `${station.position.y + 1} / span ${def.footprint.h}`,
+        }}
+        data-tall={def.footprint.h > 1 || undefined}
+        data-back-row={station.position.y === 0 || undefined}
+        className={`studio-station group relative min-w-0 ${moving ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+      >
+        {popups.filter(p => p.station === station.id).map(p =>
+          <span key={p.id} role="status" className="training-stat-up">{p.text}</span>)}
+        <span className="station-caption">{def.name} · Lv.{station.level}</span>
+        <span className="studio-station-art">
+          <StationSprite type={station.type} level={station.level} active={Boolean(session)} scale={3} />
+        </span>
+        {trainingMc && (
+          <span className="training-mc">
+            <McSprite appearance={trainingMc.appearance} anim="train" station={station.type} scale={2} />
+            <span className="training-bubble">
+              <span className="flex items-center justify-center gap-1">
+                <EmoteSprite kind={STATION_EMOTES[station.type]} scale={1} />{drill?.shout}
+              </span>
+              <Progress value={pct} aria-label={trainingMc.stageName + ' training progress'} tone="teal" heightClass="h-1" />
+            </span>
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
     <div className="game-case min-w-0 overflow-hidden" style={uiBorderImageStyle('panelWood', 1)}>
@@ -171,7 +269,7 @@ export function StudioFloor({
         <span className="studio-wall-panel" />
         {peakViews >= 100000 && <span className={'play-plaque ' + (peakViews >= 1000000 ? 'million' : '')}><i />{peakViews >= 1000000 ? '1M' : '100K'}</span>}
         <b className="wall-poster">FLIP<br />TOP</b>
-        <span className="studio-window" style={{backgroundImage: `linear-gradient(90deg, transparent 48%, var(--frame) 48% 51%, transparent 51%), linear-gradient(125deg, transparent 42%, #fff4bd88 42% 49%, transparent 49%), url(${import.meta.env.BASE_URL}assets/art/barangay-studio.webp)`}} />
+        <span className="studio-window" style={{backgroundImage: `linear-gradient(90deg, transparent 48%, var(--frame) 48% 51%, transparent 51%), linear-gradient(125deg, transparent 42%, #fff4bd88 42% 49%, transparent 49%), url(${KEY_ART.studioCover})`}} />
         {state.studio.tier > 1 && <b className="wall-poster poster-rival">DOS<br />POR DOS</b>}
         {state.tournaments.trophies.slice(0, 3).map((_, i) => <span className="mic-plaque" key={i}><Mic size={18} /></span>)}
         <span className="studio-wall-panel" />
@@ -190,104 +288,49 @@ export function StudioFloor({
         >
           <Floorboards w={w} h={h} />
           <span className="room-dust" aria-hidden="true"><i /><i /><i /></span>
-          {Array.from({ length: h }, (_, y) =>
-            Array.from({ length: w }, (__, x) => {
-              const occupied = occupiedCells.get(`${x},${y}`);
-              const inPreview =
-                hoverTile &&
-                activeModeFootprint &&
-                x >= hoverTile.x &&
-                x < hoverTile.x + activeModeFootprint.w &&
-                y >= hoverTile.y &&
-                y < hoverTile.y + activeModeFootprint.h;
+          <div className="contents" role="grid" aria-label={t('studioFloor')} aria-colcount={w} aria-rowcount={h} onKeyDown={handleGridKey}>
+            {Array.from({ length: h }, (_, y) => (
+              <div className="contents" role="row" key={y}>
+                {Array.from({ length: w }, (__, x) => {
+                  const occupied = occupiedCells.get(`${x},${y}`);
+                  if (occupied && occupied.id !== movingStationId) {
+                    if (occupied.position.x !== x || occupied.position.y !== y) return null;
+                    const { w: columns, h: rows } = STATION_DEFS[occupied.type].footprint;
+                    return (
+                      <div key={occupied.id} className="contents" role="gridcell" aria-colindex={x + 1}
+                        aria-colspan={columns} aria-rowspan={rows}>
+                        {renderStation(occupied)}
+                      </div>
+                    );
+                  }
 
-              return (
-                <button
-                  key={`tile-${x}-${y}`}
-                  type="button"
-                  disabled={Boolean(occupied && occupied.id !== movingStationId)}
-                  aria-label={`Studio tile ${x + 1}, ${y + 1}`}
-                  onMouseEnter={() => setHoverTile({ x, y })}
-                  onFocus={() => setHoverTile({ x, y })}
-                  onBlur={() => setHoverTile(null)}
-                  onClick={() => onClickEmptyTile({ x, y })}
-                  style={{ gridColumn: x + 1, gridRow: y + 1 }}
-                  className={`studio-tile relative ${
-                    !occupied || occupied.id === movingStationId
-                      ? 'hover:bg-secondary/70 cursor-pointer'
-                      : 'cursor-default'
-                  } ${
-                    inPreview
-                      ? hoverValid
-                        ? 'ring-2 ring-inset ring-teal bg-teal/20'
-                        : 'ring-2 ring-inset ring-crimson bg-crimson/20'
-                      : ''
-                  }`}
-                />
-              );
-            }),
-          )}
-
-          {/* Placed Studio Stations */}
-          {state.studio.stations.map((station) => {
-            const def = STATION_DEFS[station.type];
-            const session = activeSessionByStation.get(station.id);
-            const trainingMc = session ? getMcById(state, session.mcId) : undefined;
-            const drill = session ? DRILLS_BY_ID[session.drillId] : undefined;
-            const isSelected = station.id === selectedStationId;
-            const isMoving = station.id === movingStationId;
-
-            const pct = session
-              ? Math.max(
-                  4,
-                  Math.min(
-                    100,
-                    Math.round(
-                      ((state.clock.totalTicks - session.startTick) /
-                        Math.max(1, session.endTick - session.startTick)) *
-                        100,
-                    ),
-                  ),
-                )
-              : 0;
-
-            return (
-              <button
-                key={station.id}
-                type="button"
-                onClick={() => onSelectStation(station.id)}
-                aria-label={`${def.name} Level ${station.level}`}
-                aria-pressed={isSelected}
-                disabled={isMoving}
-                style={{
-                  zIndex: (station.position.y + def.footprint.h) * 100,
-                  gridColumn: `${station.position.x + 1} / span ${def.footprint.w}`,
-                  gridRow: `${station.position.y + 1} / span ${def.footprint.h}`,
-                }}
-                data-tall={def.footprint.h > 1 || undefined}
-                data-back-row={station.position.y === 0 || undefined}
-                className="studio-station group relative min-w-0 cursor-pointer"
-              >
-                {popups.filter(p => p.station === station.id).map(p =>
-                  <span key={p.id} role="status" className="training-stat-up">{p.text}</span>)}
-                <span className="station-caption">{def.name} · Lv.{station.level}</span>
-                <span className="studio-station-art">
-                  <StationSprite type={station.type} level={station.level} active={Boolean(session)} scale={3} />
-                </span>
-                {trainingMc && (
-                  <span className="training-mc">
-                    <McSprite appearance={trainingMc.appearance} anim="train" station={station.type} scale={2} />
-                    <span className="training-bubble">
-                      <span className="flex items-center justify-center gap-1">
-                        <EmoteSprite kind={STATION_EMOTES[station.type]} scale={1} />{drill?.shout}
-                      </span>
-                      <Progress value={pct} aria-label={trainingMc.stageName + ' training progress'} tone="teal" heightClass="h-1" />
-                    </span>
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                  const inPreview = hoverTile && activeModeFootprint &&
+                    x >= hoverTile.x && x < hoverTile.x + activeModeFootprint.w &&
+                    y >= hoverTile.y && y < hoverTile.y + activeModeFootprint.h;
+                  return (
+                    <div key={x} className="contents" role="gridcell" aria-colindex={x + 1}>
+                      <button
+                        type="button"
+                        data-column={x}
+                        data-row={y}
+                        tabIndex={tabIndex(x, y)}
+                        aria-label={t('tile', { column: x + 1, row: y + 1 })}
+                        onMouseEnter={() => setHoverTile({ x, y })}
+                        onFocus={() => { setFocusedTile({ x, y }); setHoverTile({ x, y }); }}
+                        onBlur={() => setHoverTile(null)}
+                        onClick={() => onClickEmptyTile({ x, y })}
+                        style={{ gridColumn: x + 1, gridRow: y + 1 }}
+                        className={`studio-tile relative cursor-pointer hover:bg-secondary/70 ${inPreview
+                          ? hoverValid ? 'ring-2 ring-inset ring-teal bg-teal/20' : 'ring-2 ring-inset ring-crimson bg-crimson/20'
+                          : ''}`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          {movingStation && renderStation(movingStation, true)}
 
           {/* Idle Wandering MCs */}
           {state.rosterOrder.filter(id => !activeMcIds.has(id)).slice(0, openTiles.length).map((id, i) => {

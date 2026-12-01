@@ -171,6 +171,7 @@ export function McDossier({
             </div>
             <Progress
               value={mc.energy}
+              aria-label="Energy"
               max={mc.maxEnergy}
               tone={mc.energy < 25 ? 'crimson' : mc.energy < 50 ? 'warning' : 'teal'}
             />
@@ -237,6 +238,7 @@ export function McDossier({
                   </div>
                   <Progress
                     value={base}
+                    aria-label={STAT_META[key].label}
                     bonusValue={Math.max(0, delta)}
                     ceilingValue={pot}
                     max={110}

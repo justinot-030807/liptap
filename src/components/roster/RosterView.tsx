@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { lazy, useContext, useEffect, useMemo, useState } from 'react';
 import { DossierNavigation } from '@/components/hud/DossierNavigation';
 import {
   Users,
@@ -8,21 +8,23 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
-import { getMcById, getMcOverall, useGame } from '@/engine';
+import { getMcById, useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { STUDIO_TIERS } from '@/data';
-import { McSprite } from '@/sprites';
-import { Badge, Button, Card, CardContent, Progress } from '@/components/ui';
-import { ARCHETYPE_LABELS } from '@/components/ui/gameLabels';
-import { McDossier } from './McDossier';
+import { Button, Card, CardContent } from '@/components/ui';
 import { GearShopPanel } from './GearShopPanel';
 import { ScoutingPanel } from './ScoutingPanel';
-import { VideosPanel } from './VideosPanel';
-import { McMood } from './McMood';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { ListBoundary, ListFeedback } from '@/components/ui/ListFeedback';
+
+const RosterList = lazy(() => import('./RosterList').then(({ RosterList }) => ({ default: RosterList })));
+const VideosPanel = lazy(() => import('./VideosPanel').then(({ VideosPanel }) => ({ default: VideosPanel })));
 
 type RosterSubTab = 'roster' | 'gear' | 'scouting' | 'videos';
 
 export function RosterView({ initialMcId = null }: { initialMcId?: string | null }) {
+  const t = useText();
   const state = useGame((s) => s.state);
   const [subTab, setSubTab] = useState<RosterSubTab>('roster');
   const floorMc = useContext(DossierNavigation).mcId;
@@ -66,11 +68,14 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="game-page-title">
-            Your crew
-          </h1>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <h1 className="game-page-title">{t('crew')}</h1>
+            <ContextTip topic={t(subTab === 'gear' ? 'gear' : 'roster')}>
+              {t(subTab === 'gear' ? 'tipGear' : 'tipRoster')}
+            </ContextTip>
+          </div>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            {signedMcs.length} of {tierDef.maxRoster} roster slots filled
+            {t('rosterSlots', { count: signedMcs.length, total: tierDef.maxRoster })}
           </p>
         </div>
 
@@ -86,12 +91,13 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
               { id: 'scouting', label: 'Scout', icon: UserPlus },
               { id: 'videos', label: 'Videos', icon: PlaySquare },
             ] as const
-          ).map(({ id, label, icon: Icon }) => (
+          ).map(({ id, icon: Icon }) => (
             <Button
               key={id}
               variant={subTab === id ? 'primary' : 'outline'}
               size="sm"
               aria-pressed={subTab === id}
+              data-guide-target={id === 'scouting' ? 'scout' : undefined}
               className="min-w-0 flex-col gap-1 px-0.5 py-2 sm:flex-row sm:px-3"
               onClick={() => {
                 audioEngine.playSfx('click');
@@ -100,7 +106,7 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
               }}
             >
               <Icon />
-              {label}
+              {t(id === 'scouting' ? 'scout' : id)}
             </Button>
           ))}
         </div>
@@ -124,103 +130,38 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
             onClick={() => setFeedback(null)}
             className="min-h-11 px-2 text-xs underline cursor-pointer"
           >
-            Dismiss
+            {t('dismiss')}
           </button>
         </div>
       )}
 
+      {subTab === 'roster' && state.rosterOrder.length !== signedMcs.length && (
+        <ListFeedback kind="error">{t('brokenRoster')}</ListFeedback>
+      )}
       {subTab === 'roster' && (
         signedMcs.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
               <Users className="h-8 w-8 text-muted-foreground/50" />
-              <p className="font-[family-name:var(--font-game)] text-base text-foreground">
-                No signed MCs on your roster
-              </p>
+              <ListFeedback kind="empty">{t('emptyRoster')}</ListFeedback>
               <Button variant="primary" size="sm" onClick={() => setSubTab('scouting')}>
                 <UserPlus />
-                Scout Free Agents
+                {t('scoutAgents')}
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-            {/* Roster List Cards */}
-            <div className="min-w-0 space-y-2.5 lg:col-span-5">
-              {signedMcs.map((mc) => {
-                const selected = mc.id === activeMc?.id;
-                const isTraining = busyMcIds.has(mc.id);
-                const ovr = getMcOverall(mc, state);
-
-                return (
-                  <button
-                    key={mc.id}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('click');
-                      setSelectedMcId(mc.id);
-                    }}
-                    aria-pressed={selected}
-                    className={`flex w-full items-center gap-3 rounded-md border-2 p-3 text-left transition-colors cursor-pointer ${
-                      selected
-                        ? 'border-gold bg-secondary shadow-sm'
-                        : 'border-border bg-card hover:border-gold/50 hover:bg-secondary/50'
-                    }`}
-                  >
-                    <div className="flex h-[72px] w-14 shrink-0 items-center justify-center rounded border border-border bg-background/80">
-                      <McSprite
-                        appearance={mc.appearance}
-                        anim={isTraining ? 'train' : 'idle'}
-                        scale={2}
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-[family-name:var(--font-game)] text-sm font-bold text-foreground">
-                          {mc.stageName}
-                        </span>
-                        <Badge variant="teal">OVR {ovr}</Badge>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <Badge variant="muted">{ARCHETYPE_LABELS[mc.archetype]}</Badge>
-                        {isTraining && <Badge variant="teal">Training</Badge>}
-                        {mc.restWeeks > 0 && <Badge variant="warning">Resting</Badge>}
-                      </div>
-                      <McMood mc={mc} />
-
-                      <div className="flex items-center gap-2 text-[11px] tabular-nums">
-                        <Progress
-                          value={mc.energy}
-                          max={mc.maxEnergy}
-                          tone={mc.energy < 25 ? 'crimson' : 'teal'}
-                          heightClass="h-1.5"
-                          className="flex-1"
-                        />
-                        <span className="text-muted-foreground">{mc.energy} EN</span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Selected MC Dossier */}
-            <div className="min-w-0 lg:col-span-7">
-              {activeMc && (
-                <McDossier
-                  key={activeMc.id}
-                  state={state}
-                  mc={activeMc}
-                  isTraining={busyMcIds.has(activeMc.id)}
-                  canRelease={signedMcs.length > 1}
-                  onActionFeedback={showFeedback}
-                  onGoToShop={() => setSubTab('gear')}
-                />
-              )}
-            </div>
-          </div>
+          <ListBoundary error={t('brokenRoster')}>
+            <RosterList
+              state={state}
+              signedMcs={signedMcs}
+              activeMc={activeMc}
+              busyMcIds={busyMcIds}
+              onSelectMc={setSelectedMcId}
+              onGoToShop={() => setSubTab('gear')}
+              onActionFeedback={showFeedback}
+            />
+          </ListBoundary>
         )
       )}
 
@@ -236,7 +177,7 @@ export function RosterView({ initialMcId = null }: { initialMcId?: string | null
         <ScoutingPanel state={state} onActionFeedback={showFeedback} />
       )}
 
-      {subTab === 'videos' && <VideosPanel state={state} />}
+      {subTab === 'videos' && <ListBoundary error={t('brokenVideos')}><VideosPanel state={state} /></ListBoundary>}
     </div>
   );
 }

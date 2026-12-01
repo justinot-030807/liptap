@@ -10,13 +10,14 @@ import {
   ThumbsUp,
   Trophy,
   Video,
-  X,
 } from 'lucide-react';
 import { JUDGES, TACTICS, VENUES_BY_ID } from '@/data';
 import { getMcById, getVenueById } from '@/engine';
 import { cn, formatPeso, formatViews } from '@/lib/utils';
 import { McPortrait } from '@/sprites';
 import type { BattleResult, GameState, Side, ViralVideo } from '@/types/game';
+import { Button, Modal } from '@/components/ui';
+import { useText } from '@/i18n';
 
 export interface ScorecardDetailsProps {
   result: BattleResult;
@@ -458,56 +459,20 @@ export interface ScorecardModalProps {
   onClose: () => void;
 }
 
-/** Accessible dialog wrapper around `ScorecardDetails`. */
 export function ScorecardModal({ result, state, onClose }: ScorecardModalProps) {
-  useEffect(() => {
-    if (!result) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [result, onClose]);
+  const t = useText();
 
   if (!result) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-3 sm:p-6 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Official Battle Scorecard"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title={t('scorecard')}
+      size="xl"
+      footer={<Button onClick={onClose}>{t('close')}</Button>}
     >
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-md border border-border bg-card p-4 sm:p-5 shadow-lg space-y-4">
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <h2 className="font-[family-name:var(--font-pixel)] text-base sm:text-lg text-gold">
-            BATTLE SCORECARD
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex size-11 items-center justify-center rounded border border-border bg-secondary text-foreground hover:bg-accent focus-visible:outline-2"
-            aria-label="Close scorecard"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <ScorecardDetails result={result} state={state} />
-
-        <div className="flex justify-end border-t border-border pt-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
-          >
-            Close Scorecard
-          </button>
-        </div>
-      </div>
-    </div>
+      <ScorecardDetails result={result} state={state} />
+    </Modal>
   );
 }

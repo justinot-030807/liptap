@@ -1,13 +1,10 @@
 import { VENUE_ART } from '@/assets/artManifest';
-import { useMemo, useState } from 'react';
+import { lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Calendar,
   Check,
   Coins,
-  Eye,
   Flame,
-  History,
   Lock,
   MapPin,
   Mic,
@@ -25,7 +22,7 @@ import {
   useGame,
 } from '@/engine';
 import { audioEngine } from '@/audio';
-import { cn, formatPeso, formatViews } from '@/lib/utils';
+import { cn, formatPeso } from '@/lib/utils';
 import { McSprite, VenueBackdrop } from '@/sprites';
 import { Button } from '@/components/ui';
 import {
@@ -41,6 +38,11 @@ import {
 } from '@/types/game';
 import { BattleStage } from './BattleStage';
 import { ScorecardDetails, ScorecardModal } from './ScorecardModal';
+import { useText } from '@/i18n';
+import { ListBoundary } from '@/components/ui/ListFeedback';
+import { ContextTip } from '@/components/ui/ContextTip';
+
+const BattleHistory = lazy(() => import('./BattleHistory').then(({ BattleHistory }) => ({ default: BattleHistory })));
 
 export interface BattleHubProps {
   onOpenTournaments?: () => void;
@@ -74,6 +76,7 @@ export function BattleHub({
   onSelectMc,
   className,
 }: BattleHubProps) {
+  const t = useText();
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
 
@@ -161,7 +164,7 @@ export function BattleHub({
             onClick={() => setJustFinishedResult(null)}
             className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
           >
-            Back to Matchmaker
+            {t('backMatchmaking')}
           </button>
         </div>
         <ScorecardDetails result={justFinishedResult} state={state} />
@@ -307,10 +310,6 @@ export function BattleHub({
           ? `You need ${formatPeso(selectedVenue.bookingCost)} to book this venue.`
           : null;
 
-  const historyResults = state.battles.history
-    .map((id) => state.battles.results[id])
-    .filter((r): r is BattleResult => Boolean(r));
-
   return (
     <div className={cn('space-y-6', className)}>
       {/* Ready Tournament Matches Quick Launch */}
@@ -391,14 +390,15 @@ export function BattleHub({
 
       {/* Showcase Matchmaker */}
       <section
-        aria-label="Showcase Matchmaking"
+        aria-label={t('showcase')}
         className="game-case space-y-4 p-3 sm:space-y-5 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div>
+          <div className="flex flex-wrap items-center gap-x-2">
             <h1 className="game-page-title">
-              SHOWCASE MATCHMAKER
+              {t('showcase')}
             </h1>
+            <ContextTip topic={t('showcase')}>{t('tipMatchmaking')}</ContextTip>
           </div>
 
           {/* 1v1 / 2v2 Format Toggle */}
@@ -458,9 +458,9 @@ export function BattleHub({
             </div>
             <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-cream"><MapPin className="h-4 w-4" />{selectedVenue.name}</p>
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 font-game text-xl font-bold">
-              <span className="match-name bg-teal text-cream">{sideAMcs.map((mc) => mc.stageName).join(' & ') || 'Pick your MC'}</span>
+              <span className="match-name bg-teal text-cream"><span aria-hidden="true" className="side-shape" data-side="A" />{sideAMcs.map((mc) => mc.stageName).join(' & ') || 'Pick your MC'}</span>
               <span className="font-pixel text-xs text-cream">VS</span>
-              <span className="match-name bg-crimson text-cream">{sideBMcs.map((mc) => mc.stageName).join(' & ') || 'Pick an opponent'}</span>
+              <span className="match-name bg-crimson text-cream"><span aria-hidden="true" className="side-shape" data-side="B" />{sideBMcs.map((mc) => mc.stageName).join(' & ') || 'Pick an opponent'}</span>
             </div>
           </div>
           <div className="flex flex-col justify-center gap-2 border-t border-border p-3 md:max-w-72 md:border-l md:border-t-0 md:p-4">
@@ -468,8 +468,8 @@ export function BattleHub({
               {selectedVenue.bookingCost ? `${formatPeso(selectedVenue.bookingCost)} booking` : 'Free booking'}
               {' · '}{formatPeso(selectedVenue.basePurse)} win purse
             </p>
-            <Button onClick={handleBookAndEnter} disabled={!canBook} aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}>
-              <Swords />Book &amp; Prepare
+            <Button data-guide-target="book" onClick={handleBookAndEnter} disabled={!canBook} aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}>
+              <Swords />{t('book')}
             </Button>
             {bookingHint && <p id="showcase-booking-hint" className="text-sm text-warning">{bookingHint}</p>}
           </div>
@@ -481,7 +481,7 @@ export function BattleHub({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-teal">
-                Side A — Your Label ({resolvedSideA.length}/{requiredCount})
+                <span className="side-shape" data-side="A" aria-hidden="true" />{t('sideA')} ({resolvedSideA.length}/{requiredCount})
               </h3>
               <span className="text-xs text-muted-foreground tabular-nums">
                 {healthyRosterMcs.length} ready
@@ -555,7 +555,7 @@ export function BattleHub({
                       </div>
                     </button>
                     {onSelectMc && (
-                      <button type="button" className="absolute bottom-1 right-1 rounded px-2 py-1 text-xs text-teal underline underline-offset-2" aria-label={`Open dossier for ${mc.stageName}`} onClick={() => onSelectMc(mc.id)}>
+                      <button type="button" className="absolute bottom-1 right-1 min-h-11 rounded bg-card px-2 py-1 text-xs text-teal underline underline-offset-2" aria-label={`Open dossier for ${mc.stageName}`} onClick={() => onSelectMc(mc.id)}>
                         Dossier
                       </button>
                     )}
@@ -570,7 +570,7 @@ export function BattleHub({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-crimson">
-                Side B — Opponents ({resolvedSideB.length}/{requiredCount})
+                <span className="side-shape" data-side="B" aria-hidden="true" />{t('sideB')} ({resolvedSideB.length}/{requiredCount})
               </h3>
               <div className="inline-flex rounded border border-border bg-secondary p-0.5 text-[11px]">
                 {(['all', 'rival', 'free_agent'] as const).map((tab) => (
@@ -845,96 +845,13 @@ export function BattleHub({
         </div>
       </section>
 
-      {/* Recent Battle History */}
-      <section
-        aria-label="Recent Battle History"
-        className="rounded-md border border-border bg-card p-4 sm:p-5 space-y-3"
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-gold" />
-            <h2 className="font-[family-name:var(--font-pixel)] text-base text-foreground">
-              RECENT BATTLE HISTORY
-            </h2>
-          </div>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {historyResults.length} battles
-          </span>
-        </div>
-
-        {historyResults.length === 0 ? (
-          <div className="rounded-md border border-border bg-secondary/35 p-5 text-center text-sm text-muted-foreground">
-            No completed battles yet. Book your first showcase above to build your label’s record.
-          </div>
-        ) : (
-          <div className="divide-y divide-border rounded-md border border-border">
-            {historyResults.slice(0, 15).map((res) => {
-              const venue =
-                getVenueById(res.setup.venueId) ?? VENUES_BY_ID[res.setup.venueId];
-              const winnerSide = res.verdict.winner;
-              const playerWon = res.setup.sides[winnerSide].isPlayer;
-              const video = state.videos[res.videoId];
-
-              return (
-                <div
-                  key={res.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 hover:bg-secondary/35"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={cn(
-                          'rounded border px-2 py-0.5 font-[family-name:var(--font-pixel)] text-[10px]',
-                          playerWon
-                            ? 'border-teal/50 bg-teal/15 text-teal'
-                            : 'border-crimson/50 bg-crimson/15 text-crimson',
-                        )}
-                      >
-                        {playerWon ? 'WIN' : 'LOSS'} {res.verdict.split}
-                      </span>
-                      <span className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
-                        {res.setup.sides.A.displayName}{' '}
-                        <span className="text-muted-foreground">vs</span>{' '}
-                        {res.setup.sides.B.displayName}
-                      </span>
-                      {res.verdict.bodybag && (
-                        <span className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 font-[family-name:var(--font-pixel)] text-[10px] text-gold">
-                          BODYBAG
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3" />Y{res.setup.date.year} M
-                        {res.setup.date.month} W{res.setup.date.week}
-                      </span>
-                      <span>{venue?.name ?? res.setup.venueId}</span>
-                      <span className="text-gold">{formatPeso(res.rewards.purse)}</span>
-                      {video && (
-                        <span className="inline-flex items-center gap-1 text-foreground">
-                          <Eye className="h-3 w-3 text-teal" />
-                          {formatViews(video.views)} views
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <Button className="min-h-11" variant="outline" onClick={() => setInspectResult(res)}>Scorecard</Button>
-                    {res.rounds.some((round) => round.events.length > 0) && (
-                      <Button onClick={() => {
-                        void audioEngine.unlock();
-                        setReplayId(res.id);
-                        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-                      }}>Watch Replay</Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      <ListBoundary error={t('brokenHistory')}>
+        <BattleHistory state={state} onInspect={setInspectResult} onReplay={(id) => {
+          void audioEngine.unlock();
+          setReplayId(id);
+          if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+        }} />
+      </ListBoundary>
 
       <ScorecardModal
         result={inspectResult}

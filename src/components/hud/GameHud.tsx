@@ -23,7 +23,7 @@ import { useGame, getEligibleTournaments, getMcById } from '@/engine';
 import { audioEngine, playFeedSfx } from '@/audio';
 import { COMBOS_BY_ID, STUDIO_TIERS } from '@/data';
 import { ACHIEVEMENTS } from '@/data/career';
-import { TICKS_PER_WEEK, type GameSpeed } from '@/types/game';
+import { TICKS_PER_WEEK, type BattleResult, type GameSpeed } from '@/types/game';
 import type { GameFeedEvent } from '@/types/actions';
 import { formatPeso, formatViews } from '@/lib/utils';
 import { Button, Badge, ToastStack, type ToastItem } from '@/components/ui';
@@ -36,6 +36,8 @@ import { PwaInstallGuideModal } from './PwaInstallGuideModal';
 import { WeeklyEventDialog } from './WeeklyEventDialog';
 import { ProgressionUnlocks } from '@/components/tournament/ProgressionUnlocks';
 import { YearEndAwards } from '@/components/tournament/YearEndAwards';
+import { useDocumentPreferences, useText } from '@/i18n';
+import { TutorialGuide } from './TutorialGuide';
 
 export type HudTabId = 'studio' | 'roster' | 'battle' | 'tournament' | 'log';
 
@@ -66,6 +68,8 @@ export function GameHud({
   children,
   disableClockLoop = false,
 }: GameHudProps) {
+  const t = useText();
+  useDocumentPreferences();
   const state = useGame((s) => s.state);
   const actions = useGame((s) => s.actions);
   const feedLen = useGame((s) => s.feed.length);
@@ -79,6 +83,7 @@ export function GameHud({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [verdict, setVerdict] = useState<BattleResult | null>(null);
   const toastCounter = useRef(0);
 
   const dismissToast = useCallback((id: string) => {
@@ -104,6 +109,11 @@ export function GameHud({
   const dialogOpen = saveOpen || settingsOpen || notifsOpen || pwa.guideOpen;
   const awardsYear = state?.career.pendingAwardsYear ?? null;
   const hasCareerDialog = awardsYear !== null || Boolean(state?.career.pendingUnlocks.length);
+  const careerKey = state && `${state.meta.saveId}:${state.meta.createdAt}`;
+
+  useEffect(() => {
+    if (careerKey && document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  }, [careerKey]);
 
   useEffect(() => {
     if (disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
@@ -161,6 +171,9 @@ export function GameHud({
           });
           break;
         }
+        case 'battle_finished':
+          setVerdict(ev.result);
+          break;
         case 'video_viral': {
           const video = state.videos[ev.videoId];
           pushToast({
@@ -240,36 +253,36 @@ export function GameHud({
   }[] = [
     {
       id: 'studio',
-      label: 'Studio',
-      shortLabel: 'Studio',
+      label: t('studio'),
+      shortLabel: t('studio'),
       icon: Building2,
       badge: activeTrainingCount > 0 ? String(activeTrainingCount) : undefined,
     },
     {
       id: 'roster',
-      label: 'Roster & Gear',
-      shortLabel: 'Roster',
+      label: t('rosterGear'),
+      shortLabel: t('roster'),
       icon: Users,
       badge: `${state.rosterOrder.length}/${tierDef.maxRoster}`,
     },
     {
       id: 'battle',
-      label: 'Battles',
-      shortLabel: 'Battle',
+      label: t('battles'),
+      shortLabel: t('battle'),
       icon: Mic,
       badge: state.battles.live ? 'LIVE' : undefined,
     },
     {
       id: 'tournament',
-      label: 'Tournaments',
-      shortLabel: 'Leagues',
+      label: t('tournaments'),
+      shortLabel: t('leagues'),
       icon: Trophy,
       badge: eligibleTourneyCount > 0 ? String(eligibleTourneyCount) : undefined,
     },
     {
       id: 'log',
-      label: 'Almanac & Cash',
-      shortLabel: 'Almanac',
+      label: t('almanacCash'),
+      shortLabel: t('almanac'),
       icon: BookOpen,
     },
   ];
@@ -285,7 +298,13 @@ export function GameHud({
   };
 
   return (
-    <div className="game-shell flex min-h-dvh flex-col text-foreground">
+    <div className="game-shell flex min-h-dvh flex-col text-foreground" data-reduced-motion={state.settings.reducedMotion || undefined}>
+      <a className="skip-to-game" href="#game-content">{t('skipToContent')}</a>
+      <p aria-live="polite" aria-atomic="true" className="sr-only">
+        {verdict && <span key={verdict.id}>{t('verdict', {
+          winner: verdict.setup.sides[verdict.verdict.winner].displayName, split: verdict.verdict.split,
+        })}</span>}
+      </p>
       <header className="game-hud hud-rail bg-card pt-[env(safe-area-inset-top)] md:sticky md:top-0 md:z-30">
         <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2.5 py-2 md:flex md:flex-wrap md:justify-between md:px-4">
           {/* Label & Tier */}
@@ -339,7 +358,7 @@ export function GameHud({
             <div
               className="order-4 flex items-center rounded-md border border-border bg-muted"
               role="group"
-              aria-label="Simulation speed"
+              aria-label={t('clock')}
             >
               {SPEED_OPTIONS.map(({ speed: s, label }) => {
                 const active = effectiveSpeed === s;
@@ -347,10 +366,11 @@ export function GameHud({
                   <button
                     key={s}
                     type="button"
+                    data-guide-target={s === 1 ? 'clock' : undefined}
                     disabled={hasLiveBattle}
                     onClick={() => handleSpeedClick(s)}
                     aria-pressed={active}
-                    title={s === 0 ? 'Pause simulation' : `Set speed ${label}`}
+                    title={s === 0 ? t('pause') : t('speed', { rate: label })}
                     className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded px-1 font-game text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 md:px-2 ${
                       active
                         ? s === 0
@@ -366,7 +386,7 @@ export function GameHud({
                     ) : (
                       <FastForward className="hidden size-3.5 md:block" />
                     )}
-                    <span>{label}</span>
+                    <span>{s === 0 ? t('pause') : label}</span>
                   </button>
                 );
               })}
@@ -377,8 +397,8 @@ export function GameHud({
                 variant="outline"
                 size="icon-sm"
                 className="hidden md:inline-flex"
-                aria-label={state.settings.muted ? 'Unmute audio' : 'Mute audio'}
-                title={state.settings.muted ? 'Unmute audio' : 'Mute audio'}
+                aria-label={t(state.settings.muted ? 'unmuteAudio' : 'muteAudio')}
+                title={t(state.settings.muted ? 'unmuteAudio' : 'muteAudio')}
                 onClick={() => {
                   const nextMuted = !state.settings.muted;
                   actions.updateSettings({ muted: nextMuted });
@@ -395,8 +415,8 @@ export function GameHud({
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Audio & game settings"
-                title="Settings"
+                aria-label={t('settings')}
+                title={t('settings')}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   setSettingsOpen(true);
@@ -409,26 +429,27 @@ export function GameHud({
                 variant="outline"
                 size="icon-sm"
                 className="relative"
-                aria-label={`Notifications (${unreadNotifs} unread)`}
-                title="Feed & Alerts"
+                title={t('notifications')}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   setNotifsOpen(true);
                 }}
               >
-                <Bell />
+                <Bell aria-hidden="true" />
+                <span className="sr-only">{t('notifications')}</span>
                 {unreadNotifs > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-crimson px-1 font-[family-name:var(--font-game)] text-[10px] font-bold text-destructive-foreground tabular-nums">
                     {unreadNotifs > 9 ? '9+' : unreadNotifs}
                   </span>
                 )}
+                {unreadNotifs > 0 && <span className="sr-only">{t('unread')}</span>}
               </Button>
 
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Save or load career"
-                title="Save / Load"
+                aria-label={t('saves')}
+                title={t('saves')}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   setSaveOpen(true);
@@ -457,7 +478,7 @@ export function GameHud({
 
         {/* Desktop Navigation Tabs */}
         <nav
-          aria-label="Main navigation"
+          aria-label={t('mainNav')}
           className="hidden md:block border-t border-border/70 bg-sidebar/90"
         >
           <div className="mx-auto flex max-w-7xl items-center gap-1 px-4 py-1.5">
@@ -467,6 +488,7 @@ export function GameHud({
                 <button
                   key={id}
                   type="button"
+                  data-guide-target={id}
                   onClick={() => {
                     audioEngine.playSfx('click');
                     onTabChange(id);
@@ -509,7 +531,7 @@ export function GameHud({
       </header>
 
       {/* Main Content Workspace */}
-      <main className="game-content mx-auto w-full max-w-7xl flex-1 px-2.5 pt-3 sm:px-4 md:pb-8 md:pt-5">
+      <main id="game-content" tabIndex={-1} className="game-content mx-auto w-full max-w-7xl flex-1 px-2.5 pt-3 sm:px-4 md:pb-8 md:pt-5">
         <DossierNavigation.Provider value={{mcId: floorMc, open: id => {
           setFloorMc(id);
           onTabChange('roster');
@@ -518,14 +540,15 @@ export function GameHud({
             key={`${state.meta.saveId}:${state.meta.createdAt}`}
             blocked={hasLiveBattle || dialogOpen || hasCareerDialog}
           />
+          <TutorialGuide key={'guide:' + careerKey} state={state} />
           {children}
         </DossierNavigation.Provider>
       </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-teal bg-sidebar md:hidden pb-[env(safe-area-inset-bottom)]"
+        aria-label={t('mainNav')}
+        className="hud-mobile-nav fixed inset-x-0 bottom-0 z-30 border-t-2 border-teal bg-sidebar md:hidden pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5">
           {navItems.map(({ id, shortLabel, icon: Icon, badge }) => {
@@ -534,6 +557,7 @@ export function GameHud({
               <button
                 key={id}
                 type="button"
+                data-guide-target={id}
                 disabled={hasLiveBattle && !active}
                 onClick={() => {
                   audioEngine.playSfx('click');
@@ -552,7 +576,7 @@ export function GameHud({
                     </span>
                   )}
                 </div>
-                <span className="truncate">{shortLabel}</span>
+                <span className="max-w-full break-words text-center">{shortLabel}</span>
               </button>
             );
           })}

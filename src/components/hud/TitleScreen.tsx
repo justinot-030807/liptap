@@ -20,6 +20,11 @@ import { Button, Card, CardContent, Badge, Modal, Progress } from '@/components/
 import { ARCHETYPE_LABELS, STAT_META, formatGameDate } from '@/components/ui/gameLabels';
 import { usePwaInstall } from './usePwaInstall';
 import { PwaInstallGuideModal } from './PwaInstallGuideModal';
+import { KEY_ART } from '@/assets/artManifest';
+import { useDocumentPreferences, useText } from '@/i18n';
+import { LanguageControl } from './InterfaceControls';
+import { ListFeedback } from '@/components/ui/ListFeedback';
+import { readSaveList } from './SaveLoadModal';
 
 const STARTER_MCS = MC_POOL.filter((m) => m.startsAs === 'free_agent' && m.level === 1);
 
@@ -38,12 +43,15 @@ export interface TitleScreenProps {
 }
 
 export function TitleScreen({ onGameStarted }: TitleScreenProps) {
+  const t = useText();
+  useDocumentPreferences();
   const actions = useGame((s) => s.actions);
   const fileRef = useRef<HTMLInputElement>(null);
   const pwa = usePwaInstall();
 
-  const [saves] = useState(() => actions.listSaves());
-  const [mode, setMode] = useState<'new' | 'continue'>(() => saves.length ? 'continue' : 'new');
+  const [saveList, setSaveList] = useState(() => readSaveList(actions.listSaves));
+  const { saves, broken } = saveList;
+  const [mode, setMode] = useState<'new' | 'continue'>(() => saves.length || broken.size ? 'continue' : 'new');
   const [labelName, setLabelName] = useState('Kanto Kings Records');
   const [managerName, setManagerName] = useState('Boss');
   const [difficulty, setDifficulty] = useState<NewGameOptions['difficulty']>('standard');
@@ -68,7 +76,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
       setError('Enter your manager name.');
       return;
     }
-    if (!replaceAutosave && saves.some((slot) => slot.slotId === 'auto')) {
+    if (!replaceAutosave && (saveList.bySlot.has('auto') || broken.has('auto'))) {
       setConfirmNew(true);
       return;
     }
@@ -152,7 +160,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
             )}
           </div>
           <img
-            src={`${import.meta.env.BASE_URL}assets/art/barangay-studio.webp`}
+            src={KEY_ART.studioCover}
             alt="Two MCs perform outside a barangay recording studio beside a basketball court"
             width={1200}
             height={800}
@@ -167,8 +175,9 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
         </header>
 
         <div className="game-case min-w-0 space-y-4 p-3 sm:p-5">
+          <LanguageControl />
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <Button
                 variant={mode === 'new' ? 'primary' : 'outline'}
                 size="sm"
@@ -181,7 +190,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                 }}
               >
                 <Play />
-                New Label
+                {t('newCareer')}
               </Button>
               <Button
                 variant={mode === 'continue' ? 'teal' : 'outline'}
@@ -195,7 +204,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                 }}
               >
                 <FolderOpen />
-                Continue ({saves.length})
+                {t('continue')} ({saves.length})
               </Button>
             </div>
 
@@ -204,8 +213,8 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                 variant="ghost"
                 size="sm"
                 className="min-w-11 px-0 sm:px-3"
-                aria-label={importing ? 'Reading save' : 'Import save'}
-                title="Import save"
+                aria-label={t(importing ? 'importing' : 'importSave')}
+                title={t('importSave')}
                 disabled={importing}
                 onClick={() => {
                   void audioEngine.unlock();
@@ -214,7 +223,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                 }}
               >
                 <Upload />
-                <span className="hidden sm:inline">{importing ? 'Reading save…' : 'Import save'}</span>
+                <span className="hidden sm:inline">{t(importing ? 'importing' : 'importSave')}</span>
               </Button>
               <input
                 ref={fileRef}
@@ -226,6 +235,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
             </div>
           </div>
 
+          {importing && <ListFeedback kind="loading" />}
           {error && (
             <div
               role="alert"
@@ -241,13 +251,13 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
               event.preventDefault();
               handleLaunch();
             }}>
-              <section className="space-y-3" aria-label="Label setup">
+              <section className="space-y-3" aria-label={t('labelSetup')}>
                 <h2 className="font-game text-2xl font-bold leading-none text-foreground">
-                  Set up your label
+                  {t('labelSetup')}
                 </h2>
                 <div className="grid gap-3 min-[370px]:grid-cols-2">
                   <label className="block space-y-1.5">
-                    <span className="text-sm text-muted-foreground">Label name</span>
+                    <span className="text-sm text-muted-foreground">{t('labelName')}</span>
                     <input
                       type="text"
                       maxLength={32}
@@ -260,7 +270,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                   </label>
 
                   <label className="block space-y-1.5">
-                    <span className="text-sm text-muted-foreground">Manager handle</span>
+                    <span className="text-sm text-muted-foreground">{t('managerName')}</span>
                     <input
                       type="text"
                       maxLength={24}
@@ -274,8 +284,8 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="text-sm text-muted-foreground">Difficulty</span>
-                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Difficulty">
+                  <span className="text-sm text-muted-foreground">{t('difficulty')}</span>
+                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('difficulty')}>
                     {DIFFICULTIES.map((d) => {
                       const active = difficulty === d.id;
                       return (
@@ -308,7 +318,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
               </section>
 
               <section className="space-y-3 border-t border-border pt-4" aria-labelledby="starter-heading">
-                <h2 id="starter-heading" className="font-game text-base font-bold text-foreground">Sign your first MC</h2>
+                <h2 id="starter-heading" className="font-game text-base font-bold text-foreground">{t('firstMC')}</h2>
                 <div className="grid grid-cols-2 gap-2 min-[390px]:grid-cols-4" role="group" aria-labelledby="starter-heading">
                   {STARTER_MCS.map((mc) => {
                     const active = mc.id === selectedStarter.id;
@@ -398,6 +408,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                         </div>
                         <Progress
                           value={selectedStarter.stats[key]}
+                          aria-label={STAT_META[key].label}
                           ceilingValue={selectedStarter.potential[key]}
                           tone="gold"
                           heightClass="h-1.5"
@@ -416,15 +427,18 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
           </section>
               <Button type="submit" variant="primary" size="lg" className="w-full">
                 <Play />
-                Launch label with {selectedStarter.stageName}
+                {t('startCareer', { name: selectedStarter.stageName })}
               </Button>
             </form>
           ) : (
             <Card>
               <CardContent className="p-4 space-y-3">
                 <h2 className="font-[family-name:var(--font-game)] text-base font-bold text-foreground">
-                  Saved Label Careers
+                  {t('savedCareers')}
                 </h2>
+                {broken.size > 0 && (
+                  <ListFeedback kind="error" retry={() => setSaveList(readSaveList(actions.listSaves))}>{t('brokenSaves')}</ListFeedback>
+                )}
                 {saves.length === 0 ? (
                   <div className="py-10 text-center space-y-2">
                     <FolderOpen className="mx-auto h-8 w-8 text-muted-foreground/50" />
@@ -456,7 +470,7 @@ export function TitleScreen({ onGameStarted }: TitleScreenProps) {
                         </div>
                         <Button variant="teal" size="sm" onClick={() => handleLoadSlot(slot.slotId)}>
                           <FolderOpen />
-                          Continue Career
+                          {t('continue')}
                         </Button>
                       </div>
                     ))}

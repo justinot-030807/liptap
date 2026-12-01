@@ -19,6 +19,8 @@ import { McSprite, StationSprite } from '@/sprites';
 import type { GameState, GridPoint, StationType, StudioStation } from '@/types/game';
 import { Badge, Button, Card, CardContent, Progress } from '@/components/ui';
 import { STAT_META, TACTIC_SHORT_LABELS } from '@/components/ui/gameLabels';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
 import { findFirstOpenSpot } from './studioGrid';
 
 export interface StationPanelProps {
@@ -46,6 +48,7 @@ export function StationPanel({
   onDrillStarted,
   onActionFeedback,
 }: StationPanelProps) {
+  const t = useText();
   const actions = useGame((s) => s.actions);
   const [selectedMcId, setSelectedMcId] = useState<string>(state.rosterOrder[0] ?? '');
   const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
@@ -246,7 +249,7 @@ export function StationPanel({
                         {pct}% ({rem} ticks left)
                       </span>
                     </div>
-                    <Progress value={pct} max={100} tone="teal" />
+                    <Progress value={pct} max={100} tone="teal" aria-label={t('drillProgress')} />
                   </div>
                 );
               })()}
@@ -254,7 +257,7 @@ export function StationPanel({
           ) : (
             <div className="space-y-3 border-t border-border/70 pt-3">
               <div className="space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">Select MC to Train</span>
+                <span className="text-xs font-medium text-muted-foreground">{t('selectMC')}</span>
                 {signedMcs.length === 0 ? (
                   <p className="text-xs text-muted-foreground">Sign an MC in Roster &amp; Gear first.</p>
                 ) : (
@@ -288,7 +291,10 @@ export function StationPanel({
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-medium text-muted-foreground">Available Drills</span>
+                <div className="flex flex-wrap items-center gap-x-2">
+                  <span className="text-xs font-medium text-muted-foreground">{t('drills')}</span>
+                  <ContextTip topic={t('train')}>{t('tipTraining')}</ContextTip>
+                </div>
                 {stationDrills.map((drill) => {
                   const lockedByLevel = selectedStation.level < drill.minStationLevel;
                   const notEnoughCash = state.finances.cash < drill.cost;
@@ -331,6 +337,7 @@ export function StationPanel({
                         <Button
                           variant="primary"
                           size="xs"
+                          data-guide-target="train"
                           disabled={disabled}
                           onClick={() => {
                             if (!selectedMc) return;
@@ -341,7 +348,7 @@ export function StationPanel({
                           }}
                         >
                           {lockedByLevel ? <Lock /> : <Play />}
-                          {lockedByLevel ? `Lv.${drill.minStationLevel}` : 'Train'}
+                          {lockedByLevel ? `Lv.${drill.minStationLevel}` : t('train')}
                         </Button>
                       </div>
 

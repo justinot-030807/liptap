@@ -17,6 +17,8 @@ import { formatPeso } from '@/lib/utils';
 import { McSprite } from '@/sprites';
 import type { GameState } from '@/types/game';
 import { Badge, Button, Card, CardContent } from '@/components/ui';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { useText } from '@/i18n';
 
 export function StudioUpgradesPanel({
   state,
@@ -298,6 +300,7 @@ export function StudioStaffPanel({
 }
 
 export function StudioCombosPanel({ state }: { state: GameState }) {
+  const t = useText();
   const discovered = new Set(state.training.discoveredCombos);
 
   return (
@@ -306,16 +309,13 @@ export function StudioCombosPanel({ state }: { state: GameState }) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-[family-name:var(--font-game)] text-sm font-bold text-foreground flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-gold" />
-            Training Combo Book
+            {t('comboBook')}
           </h3>
+          <ContextTip topic={t('combos')}>{t('tipCombos')}</ContextTip>
           <Badge variant="gold">
             {discovered.size}/{COMBOS.length} Found
           </Badge>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Complete paired drills back-to-back with the same MC to trigger stat bursts and earn permanent traits.
-        </p>
-
         <div className="space-y-2">
           {COMBOS.map((combo) => {
             const isFound = discovered.has(combo.id);

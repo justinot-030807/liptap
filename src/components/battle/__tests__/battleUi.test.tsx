@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '@/engine';
 import { BattleHub, BattleStage } from '../index';
-import { BracketTree, TournamentView } from '@/components/tournament';
+import { TournamentView } from '@/components/tournament';
+import { BracketTree } from '@/components/tournament/BracketTree';
 import { TOURNAMENTS_BY_ID } from '@/data';
+import { useInterfaceSettings } from '@/i18n';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +16,7 @@ describe('Battle & Tournament UI integration', () => {
   let root: Root;
 
   beforeEach(() => {
+    useInterfaceSettings.setState({ language: 'en' });
     HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -35,12 +38,12 @@ describe('Battle & Tournament UI integration', () => {
     container.remove();
   });
 
-  it('renders BattleHub matchmaker, books a showcase, plays 3 rounds in BattleStage, and shows Scorecard', () => {
+  it('renders BattleHub matchmaker, books a showcase, plays 3 rounds in BattleStage, and shows Scorecard', async () => {
     act(() => {
       root.render(<BattleHub />);
     });
 
-    expect(container.textContent).toContain('SHOWCASE MATCHMAKER');
+    expect(container.textContent).toContain('Showcase Matchmaking');
     expect(container.textContent).toContain('Lodi Kalabaw');
     expect(container.textContent).toContain('Barangay Court');
 
@@ -56,14 +59,13 @@ describe('Battle & Tournament UI integration', () => {
 
     expect(useGame.getState().state?.battles.live?.phase).toBe('prep');
     expect(container.textContent).toContain('Pen Game Prep');
-    expect(container.textContent).toContain('Tonight’s judges');
-    expect(container.querySelectorAll('section[aria-label="Tonight’s judges"] li')).toHaveLength(3);
+    expect(container.querySelectorAll('section[aria-label="Judges"] li')).toHaveLength(3);
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Spend 1 day: Research opponent"]')!.click());
     expect(container.textContent).toContain('2 / 3 prep days left');
     act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Start Round 1')!.click());
 
     expect(useGame.getState().state?.battles.live?.phase).toBe('choose_tactic');
-    expect(container.querySelector('h3')?.textContent).toContain('Pick a tactic · Round 1');
+    expect(container.querySelector('h3')?.textContent).toContain('Choose your tactic · Round 1');
     expect(container.textContent).toContain('Wordplay Scheme');
 
     expect(container.textContent).not.toContain('Tag Team Haymaker');
@@ -120,6 +122,9 @@ describe('Battle & Tournament UI integration', () => {
 
     act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Back to Matchmaker')!.click());
     const saved = structuredClone(useGame.getState().state!.battles.results);
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     act(() => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Watch Replay')!.click());
     expect(container.querySelector('[aria-label="Battle Replay Stage"]')).toBeTruthy();
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Playback speed 1x"]')!.click());
@@ -159,7 +164,7 @@ describe('Battle & Tournament UI integration', () => {
       root.render(<TournamentView />);
     });
 
-    expect(container.textContent).toContain('TOURNAMENTS & BRACKETS');
+    expect(container.textContent).toContain('Tournaments & Brackets');
     expect(container.textContent).toContain('Rookie Cypher Open');
 
     // Register via store action and verify Bracket tab + BracketTree rendering

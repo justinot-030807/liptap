@@ -4,6 +4,9 @@ import { formatPeso, formatViews } from '@/lib/utils';
 import type { GameState, VideoStatus } from '@/types/game';
 import { Badge, Button, Card, CardContent } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
+import { useText } from '@/i18n';
+import { ContextTip } from '@/components/ui/ContextTip';
+import { ListFeedback } from '@/components/ui/ListFeedback';
 
 const VIDEO_STATUS_TONE: Record<VideoStatus, 'gold' | 'crimson' | 'teal' | 'muted'> = {
   premiere: 'gold',
@@ -15,6 +18,7 @@ const VIDEO_STATUS_TONE: Record<VideoStatus, 'gold' | 'crimson' | 'teal' | 'mute
 type SortBy = 'newest' | 'views' | 'revenue';
 
 export function VideosPanel({ state }: { state: GameState }) {
+  const t = useText();
   const [sortBy, setSortBy] = useState<SortBy>('newest');
 
   const videos = useMemo(() => {
@@ -68,10 +72,11 @@ export function VideosPanel({ state }: { state: GameState }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-[family-name:var(--font-game)] text-sm text-muted-foreground">
-          Battle Channel Uploads
-        </span>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <h2 className="font-game text-base font-bold">{t('videos')}</h2>
+          <ContextTip topic={t('videos')}>{t('tipVideos')}</ContextTip>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
           {(
             [
               { id: 'newest', label: 'Newest' },
@@ -83,6 +88,7 @@ export function VideosPanel({ state }: { state: GameState }) {
               key={opt.id}
               variant={sortBy === opt.id ? 'primary' : 'outline'}
               size="xs"
+              aria-pressed={sortBy === opt.id}
               onClick={() => setSortBy(opt.id)}
             >
               {opt.label}
@@ -91,18 +97,11 @@ export function VideosPanel({ state }: { state: GameState }) {
         </div>
       </div>
 
+      {videos.some((video) => !state.battles.results[video.battleId]) && (
+        <ListFeedback kind="error">{t('brokenVideos')}</ListFeedback>
+      )}
       {videos.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <PlaySquare className="h-8 w-8 text-muted-foreground/50" />
-            <h3 className="font-[family-name:var(--font-game)] text-base font-bold text-foreground">
-              No battle uploads yet
-            </h3>
-            <p className="max-w-sm text-xs text-muted-foreground">
-              Book a showcase or enter a tournament in Battles — every completed match uploads here and generates weekly peso ad revenue.
-            </p>
-          </CardContent>
-        </Card>
+        <ListFeedback kind="empty">{t('emptyVideos')}</ListFeedback>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {videos.map((video) => {
@@ -143,7 +142,7 @@ export function VideosPanel({ state }: { state: GameState }) {
                     </blockquote>
                   )}
 
-                  <div className="grid grid-cols-4 gap-2 text-xs tabular-nums">
+                  <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
                     <div>
                       <div className="flex items-center gap-1 text-muted-foreground">
                         <Eye className="h-3 w-3 text-teal" />

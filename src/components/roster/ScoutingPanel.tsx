@@ -8,6 +8,7 @@ import { McSprite } from '@/sprites';
 import { CORE_STAT_KEYS, type GameState } from '@/types/game';
 import { Badge, Button, Card, CardContent } from '@/components/ui';
 import { ARCHETYPE_LABELS, STAT_META } from '@/components/ui/gameLabels';
+import { useText } from '@/i18n';
 
 export function ScoutingPanel({
   state,
@@ -16,6 +17,7 @@ export function ScoutingPanel({
   state: GameState;
   onActionFeedback: (ok: boolean, message: string) => void;
 }) {
+  const t = useText();
   const actions = useGame((s) => s.actions);
   const tierDef = STUDIO_TIERS.find((t) => t.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
   const rosterFull = state.rosterOrder.length >= tierDef.maxRoster;
@@ -32,7 +34,7 @@ export function ScoutingPanel({
         <div className="flex items-center gap-2">
           <Users className="h-4 w-4 text-teal" />
           <span className="font-[family-name:var(--font-game)] text-sm font-bold text-foreground">
-            Free Agent Scouting Board
+            {t('scouting')}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -48,7 +50,7 @@ export function ScoutingPanel({
       {freeAgents.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            All available free agents have already been signed!
+            {t('noFreeAgents')}
           </CardContent>
         </Card>
       ) : (
@@ -117,7 +119,7 @@ export function ScoutingPanel({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
                     <div className="text-xs tabular-nums">
-                      <span className="text-muted-foreground">Sign Fee: </span>
+                      <span className="text-muted-foreground">{t('signFee')} </span>
                       <strong className={cantAfford ? 'text-crimson' : 'text-gold'}>
                         {formatPeso(signingFee)}
                       </strong>
@@ -127,18 +129,19 @@ export function ScoutingPanel({
                     <Button
                       variant="primary"
                       size="xs"
+                      data-guide-target="sign"
                       disabled={rosterFull || cantAfford}
                       onClick={() => {
                         audioEngine.playSfx('click');
                         const res = actions.signMc(mc.id);
                         onActionFeedback(
                           res.ok,
-                          res.ok ? `Signed ${mc.stageName} to the label!` : res.message,
+                          res.ok ? t('signed', { name: mc.stageName }) : res.message,
                         );
                       }}
                     >
                       <UserPlus />
-                      Sign MC
+                      {t('signMC')}
                     </Button>
                   </div>
                 </CardContent>
