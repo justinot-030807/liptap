@@ -5,6 +5,7 @@ import { audioEngine } from '@/audio';
 import { Button, Modal } from '@/components/ui';
 import { AWARD_CATEGORIES, YEAR_END_AWARDS } from '@/data/career';
 import { formatPeso } from '@/lib/utils';
+import { useText } from '@/i18n';
 import { McPortrait, TrophySprite } from '@/sprites';
 import type { CareerProgress } from '@/types/game';
 
@@ -16,6 +17,7 @@ export function YearEndAwards({ career, year, reducedMotion, onClose }: {
   reducedMotion: boolean;
   onClose: () => void;
 }) {
+  const t = useText();
   const [step, setStep] = useState(0);
   const category = AWARD_CATEGORIES[step]!;
   const award = YEAR_END_AWARDS[category];
@@ -69,9 +71,12 @@ export function YearEndAwards({ career, year, reducedMotion, onClose }: {
         <div className="relative flex w-full max-w-2xl flex-col items-center">
           <img
             src={CAST_ART.host}
-            alt="Host"
-            className="pixel z-10 -mb-2 size-16 object-contain drop-shadow-md sm:size-24"
+            alt="Anygma — Battle Host"
+            className="pixel z-10 size-16 object-contain drop-shadow-md sm:size-24"
           />
+          <span className="relative z-20 -mt-1 mb-1 rounded border border-ink bg-[#fff3d1] px-2 py-0.5 font-game text-xs font-bold leading-none text-[#824505] shadow-[0_1px_0_var(--ink)]">
+            {t('host')}
+          </span>
           <div className="w-full border-8 border-transparent bg-card p-3 text-center sm:p-5" style={uiBorderImageStyle('panelCreamOrnate', 1)}>
             <div aria-live="polite" aria-atomic="true">
               <h3 className="font-game text-2xl leading-tight font-bold text-teal sm:text-4xl">{award.name}</h3>

@@ -1,7 +1,7 @@
-import { GEAR_BY_ID, MC_POOL_BY_ID } from '@/data';
+import { GEAR_BY_ID, getFlipTopProfile, MC_POOL_BY_ID } from '@/data';
 import type { ActionResult } from '@/types/actions';
 import type { GameState, GearSlot, ID, OwnedGear } from '@/types/game';
-import { getStudioTierDef } from './selectors';
+import { getMcById, getStudioTierDef } from './selectors';
 import {
   applyCash,
   ensureMcFromPool,
@@ -25,17 +25,23 @@ export function isMcInActiveTournament(state: GameState, mcId: ID): boolean {
   return false;
 }
 
+const MEMORIAM_MESSAGE = 'In Memoriam emcees are honored in the directory only.';
+
 export function signMc(state: GameState, templateOrMcId: ID): ActionResult<ID> {
-  const mc = ensureMcFromPool(state, templateOrMcId);
-  if (!mc) {
+  const tpl = MC_POOL_BY_ID[templateOrMcId];
+  if (tpl?.leagueStatus === 'memoriam' || getFlipTopProfile(templateOrMcId)?.leagueStatus === 'memoriam') {
+    return err('invalid_state', MEMORIAM_MESSAGE);
+  }
+  const preview = getMcById(state, templateOrMcId);
+  if (!preview) {
     return err('not_found', `Hindi mahanap ang MC ("${templateOrMcId}").`);
   }
 
-  if (mc.status === 'signed') {
-    return err('invalid_state', `Nasa roster mo na si ${mc.stageName}.`);
+  if (preview.status === 'signed') {
+    return err('invalid_state', `Nasa roster mo na si ${preview.stageName}.`);
   }
-  if (mc.status === 'retired') {
-    return err('invalid_state', `Nagretiro na si ${mc.stageName}.`);
+  if (preview.status === 'retired') {
+    return err('invalid_state', `Nagretiro na si ${preview.stageName}.`);
   }
 
   const tierDef = getStudioTierDef(state.studio.tier);
@@ -46,30 +52,24 @@ export function signMc(state: GameState, templateOrMcId: ID): ActionResult<ID> {
     );
   }
 
-  if (mc.status === 'rival') {
-    const requiredFame = Math.max(50, Math.round(mc.hidden.clout * 1.2));
-    if (state.studio.labelFame < requiredFame) {
-      return err(
-        'locked',
-        `Kailangan ng ${requiredFame} Label Fame para ma-pirate si ${mc.stageName}.`,
-      );
-    }
-  }
-
-  const tpl = MC_POOL_BY_ID[mc.id];
-  const baseFee = tpl ? tpl.signingFee : Math.max(1000, mc.level * 1200);
-  const baseSalary = tpl ? tpl.askingSalary : Math.max(500, mc.level * 450);
+  const resolvedTpl = MC_POOL_BY_ID[preview.id];
+  const baseFee = resolvedTpl ? resolvedTpl.signingFee : Math.max(1000, preview.level * 1200);
+  const baseSalary = resolvedTpl ? resolvedTpl.askingSalary : Math.max(500, preview.level * 450);
 
   const managerSkill = getStaffSkillSum(state, 'manager');
   const discount = Math.min(0.4, managerSkill * 0.04);
-  const rivalMultiplier = mc.status === 'rival' ? 1.25 : 1;
-  const finalFee = Math.round(baseFee * rivalMultiplier * (1 - discount));
+  const finalFee = Math.round(baseFee * (1 - discount));
 
   if (state.finances.cash < finalFee) {
     return err(
       'insufficient_funds',
-      `Kulang ang pera para pirmahan si ${mc.stageName} (kailangan ₱${finalFee.toLocaleString('en-PH')}).`,
+      `Kulang ang pera para pirmahan si ${preview.stageName} (kailangan ₱${finalFee.toLocaleString('en-PH')}).`,
     );
+  }
+
+  const mc = ensureMcFromPool(state, templateOrMcId);
+  if (!mc) {
+    return err('invalid_state', MEMORIAM_MESSAGE);
   }
 
   applyCash(state, 'signing', -finalFee, `Signed ${mc.stageName}`);

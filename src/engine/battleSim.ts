@@ -3,6 +3,7 @@ import {
   BEATS,
   JUDGE_COMMENTS,
   JUDGES,
+  MC_POOL_BY_ID,
   PEN_PREP,
   POPUP_LINES,
   RIVAL_CALLBACK_BARS,
@@ -41,7 +42,7 @@ import {
   type Side,
   type VenueDef,
 } from '@/types/game';
-import { getEffectiveHidden, getEffectiveStats } from './selectors';
+import { getEffectiveHidden, getEffectiveStats, getMcById } from './selectors';
 import { MOOD_IMPACT } from './personality';
 import { grudgeCallback, GRUDGE_PURSE_MULTIPLIER } from './rivalry';
 import { clamp, getStaffSkillSum } from './utils';
@@ -120,7 +121,15 @@ function pickBarLine(
   const pool = TACTIC_BARS[tactic].filter((bar) => bar.power === powerTarget);
   const unused = pool.filter((bar) => !usedBarIds.has(bar.id));
   const candidates = unused.length ? unused : pool;
-  const preferred = mc.traits.includes('bisaya_bars') || ['Cebu', 'Davao', 'Cagayan de Oro'].includes(mc.hometown)
+  const hometownLower = mc.hometown.toLowerCase();
+  const division = MC_POOL_BY_ID[mc.id]?.division;
+  const isBisayaRegion =
+    hometownLower.includes('cebu') ||
+    hometownLower.includes('davao') ||
+    hometownLower.includes('cagayan de oro') ||
+    division === 'Visayas' ||
+    division === 'Mindanao';
+  const preferred = mc.traits.includes('bisaya_bars') || isBisayaRegion
     ? 'bisaya'
     : mc.traits.includes('english_heavy') ? 'english' : 'taglish';
   const mixedLanguage = rng.pick(VERSE_LANGUAGES);
@@ -194,10 +203,10 @@ function evaluateSideRound(
   missedPunch: boolean,
 ): SideRoundRoll {
   const mcs = mcIds
-    .map((id) => state?.mcs[id])
+    .map((id) => (state ? getMcById(state, id) : undefined))
     .filter((m): m is MC => Boolean(m));
   const oppMcs = oppIds
-    .map((id) => state?.mcs[id])
+    .map((id) => (state ? getMcById(state, id) : undefined))
     .filter((m): m is MC => Boolean(m));
 
   const tacticDef = TACTICS[tactic];
@@ -851,10 +860,10 @@ export function simulateBattlePure(
   }
 
   const mcsA = setup.sides.A.mcIds
-    .map((id) => state?.mcs[id])
+    .map((id) => (state ? getMcById(state, id) : undefined))
     .filter((m): m is MC => Boolean(m));
   const mcsB = setup.sides.B.mcIds
-    .map((id) => state?.mcs[id])
+    .map((id) => (state ? getMcById(state, id) : undefined))
     .filter((m): m is MC => Boolean(m));
 
   const avgAppealA =

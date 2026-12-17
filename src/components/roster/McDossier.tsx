@@ -14,8 +14,9 @@ import {
 import { getEffectiveStats, getMcOverall, useGame } from '@/engine';
 import { audioEngine } from '@/audio';
 import { GEAR_BY_ID, TRAITS } from '@/data';
+import { getFlipTopProfile } from '@/data/fliptopRoster';
 import { formatViews } from '@/lib/utils';
-import { McPortrait } from '@/sprites';
+import { McPortrait, PixelIcon } from '@/sprites';
 import {
   CORE_STAT_KEYS,
   type GameState,
@@ -60,6 +61,7 @@ export function McDossier({
 
   const effective = getEffectiveStats(mc, state);
   const overall = getMcOverall(mc, state);
+  const flipTopProfile = getFlipTopProfile(mc.id);
 
   const unequippedInventory = Object.values(state.inventory).filter(
     (item) => item.equippedBy === null,
@@ -75,6 +77,7 @@ export function McDossier({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-md border border-border bg-background/80">
             <McPortrait
+              mcId={mc.id}
               appearance={mc.appearance}
               anim={isTraining ? 'rap' : mc.restWeeks > 0 ? 'idle' : 'hype'}
               scale={2}
@@ -92,7 +95,9 @@ export function McDossier({
                   <Badge variant="gold">Lv.{mc.level}</Badge>
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>{mc.name}</span>
+                  {mc.name && mc.name.toLowerCase() !== mc.stageName.toLowerCase() && (
+                    <span>{mc.name}</span>
+                  )}
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5 text-teal" />
                     {mc.hometown}
@@ -107,7 +112,9 @@ export function McDossier({
               </div>
             </div>
 
-            <p className="text-xs text-foreground/90 leading-relaxed">{mc.bio}</p>
+            {(!flipTopProfile?.bioShort || flipTopProfile.bioShort !== mc.bio) && (
+              <p className="text-xs text-foreground/90 leading-relaxed">{mc.bio}</p>
+            )}
             <McMood mc={mc} showImpact />
 
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -206,6 +213,132 @@ export function McDossier({
         <ContractPanel state={state} mc={mc} />
         <McRivalries state={state} mc={mc} isTraining={isTraining} onFeedback={onActionFeedback} />
 
+        {flipTopProfile && (() => {
+          const r1 = flipTopProfile.record1v1;
+          const rec1v1 = `${r1.wins}-${r1.losses}${(r1.draws ?? 0) > 0 ? `-${r1.draws}` : ''}${(r1.promo ?? 0) > 0 ? ` · ${r1.promo} promo` : ''}`;
+          const yearsLabel =
+            flipTopProfile.yearJoined !== null
+              ? flipTopProfile.latestYear && flipTopProfile.latestYear !== flipTopProfile.yearJoined
+                ? `${flipTopProfile.yearJoined}–${flipTopProfile.latestYear}`
+                : String(flipTopProfile.yearJoined)
+              : flipTopProfile.latestYear !== null
+                ? `Latest ${flipTopProfile.latestYear}`
+                : 'Unlisted';
+          const statusVariant =
+            flipTopProfile.leagueStatus === 'active'
+              ? 'emerald'
+              : flipTopProfile.leagueStatus === 'retired'
+                ? 'sky'
+                : flipTopProfile.leagueStatus === 'memoriam'
+                  ? 'gold'
+                  : 'muted';
+          const statusLabel =
+            flipTopProfile.leagueStatus === 'active'
+              ? 'Active'
+              : flipTopProfile.leagueStatus === 'retired'
+                ? 'Retired'
+                : flipTopProfile.leagueStatus === 'memoriam'
+                  ? 'In Memoriam'
+                  : 'Inactive';
+
+          return (
+            <section
+              aria-label="FlipTop Profile"
+              className="space-y-2.5 rounded-md border border-border bg-secondary/40 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 font-game text-sm font-bold text-foreground">
+                  <PixelIcon name="mic" size={16} />
+                  FlipTop Profile
+                </h3>
+                <div className="flex flex-wrap gap-1">
+                  <Badge variant={statusVariant}>{statusLabel}</Badge>
+                  {flipTopProfile.isFounderHost && (
+                    <Badge variant="default" className="border-ink bg-primary text-ink">
+                      <PixelIcon name="fame" size={11} />
+                      Founder &amp; Host
+                    </Badge>
+                  )}
+                  {flipTopProfile.isUprising && <Badge variant="teal">Uprising</Badge>}
+                  {flipTopProfile.isBatch1 && <Badge variant="outline">Batch 1</Badge>}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
+                <div className="rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                  <div className="text-[11px] text-muted-foreground">Division</div>
+                  <div className="font-game font-semibold text-foreground">
+                    {flipTopProfile.division}
+                  </div>
+                </div>
+                <div className="rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                  <div className="text-[11px] text-muted-foreground">Hometown</div>
+                  <div className="font-game font-semibold text-foreground [overflow-wrap:anywhere]">
+                    {flipTopProfile.hometown}
+                  </div>
+                </div>
+                <div className="rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                  <div className="text-[11px] text-muted-foreground">Active Years</div>
+                  <div className="font-game font-semibold text-foreground">{yearsLabel}</div>
+                </div>
+                <div className="rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                  <div className="text-[11px] text-muted-foreground">Verified 1v1</div>
+                  <div className="font-game font-semibold text-foreground">{rec1v1}</div>
+                </div>
+              </div>
+
+              {flipTopProfile.record2v2 && (
+                <div className="text-xs tabular-nums text-muted-foreground">
+                  Verified 2v2:{' '}
+                  <strong className="font-game font-bold text-foreground">
+                    {flipTopProfile.record2v2.wins}-{flipTopProfile.record2v2.losses}
+                  </strong>
+                </div>
+              )}
+
+              {flipTopProfile.crews.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Crews:</span>
+                  {flipTopProfile.crews.map((crew) => (
+                    <Badge key={crew} variant="outline" className="max-w-full whitespace-normal text-left">
+                      {crew}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              {flipTopProfile.titles.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Titles:</span>
+                  {flipTopProfile.titles.map((title) => {
+                    const champ = !/\bfinalist\b/i.test(title);
+                    return (
+                      <Badge
+                        key={title}
+                        variant={champ ? 'gold' : 'sky'}
+                        className="max-w-full whitespace-normal text-left leading-tight"
+                      >
+                        <PixelIcon name={champ ? 'trophy' : 'star'} size={11} />
+                        {title}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              )}
+
+              {flipTopProfile.statusNote && (
+                <p className="text-xs text-muted-foreground">{flipTopProfile.statusNote}</p>
+              )}
+
+              {flipTopProfile.bioShort && (
+                <p className="text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]">
+                  {flipTopProfile.bioShort}
+                </p>
+              )}
+            </section>
+          );
+        })()}
+
         {/* 6 Core Stats vs Potential Ceiling */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -256,10 +389,10 @@ export function McDossier({
           <div className="rounded border border-border bg-background/50 p-2">
             <div className="text-muted-foreground flex items-center justify-center gap-1">
               <Swords className="h-3 w-3 text-teal" />
-              W–L
+              {(mc.record.draws ?? 0) > 0 ? 'W–L–D' : 'W–L'}
             </div>
             <div className="mt-0.5 font-[family-name:var(--font-game)] text-sm font-bold text-foreground">
-              {mc.record.wins}–{mc.record.losses}
+              {mc.record.wins}–{mc.record.losses}{(mc.record.draws ?? 0) > 0 ? `–${mc.record.draws}` : ''}
             </div>
           </div>
           <div className="rounded border border-border bg-background/50 p-2">

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MC_POOL } from '@/data';
 import { ISABUHAY_ID } from '@/data/balance';
 import { ACHIEVEMENTS, AWARD_CATEGORIES, YEAR_END_AWARDS } from '@/data/career';
+import { STARTER_MCS } from '@/data/starterMcs';
 import { useGame } from '@/engine';
 import { SAVE_VERSION, TICKS_PER_WEEK, type GameState, type Side, type Trophy } from '@/types/game';
 import { syncAchievements } from '../achievements';
@@ -9,7 +11,8 @@ import { scheduleShowcase, simulateBattle } from '../battle';
 import { validateAndMigrateGameState } from '../persistence';
 
 const starter = 'mc-lodi-kalabaw';
-const rival = 'mc-rival-balut';
+const starterIds = new Set(STARTER_MCS.map((mc) => mc.id));
+const rival = MC_POOL.find((mc) => !starterIds.has(mc.id) && mc.leagueStatus !== 'memoriam')!.id;
 const { actions } = useGame.getState();
 
 function addBattle(state: GameState, winner: Side, views: number) {

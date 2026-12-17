@@ -22,6 +22,7 @@ import {
   cloneForClockTicks,
   createNewGamePlusState,
   createNewGameState,
+  isFastForwardUnlocked,
   setClockSpeed,
   toggleClockPause,
 } from './clock';
@@ -181,6 +182,9 @@ export const useGame = create<GameStore & { actions: GameActions & WorldActions 
       },
 
       setSpeed: (speed) => {
+        const current = get().state;
+        if (!current) return;
+        if ((speed === 2 || speed === 3) && !isFastForwardUnlocked(current)) return;
         mutateDraft((draft) => {
           setClockSpeed(draft, speed);
         });

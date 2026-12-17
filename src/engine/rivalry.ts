@@ -1,12 +1,23 @@
+import { getFlipTopProfile, MC_POOL_BY_ID } from '@/data';
 import type { BattleResult, BattleSetup, GameState, ID, Rivalry, Side } from '@/types/game';
-import { clamp } from './utils';
+import { getMcById } from './selectors';
+import { clamp, ensureMcFromPool } from './utils';
 
 export const GRUDGE_HEAT = 60;
 export const GRUDGE_PURSE_MULTIPLIER = 1.35;
 export const GRUDGE_VIEWS_MULTIPLIER = 1.45;
 
+function isMemoriamMc(id: ID): boolean {
+  return MC_POOL_BY_ID[id]?.leagueStatus === 'memoriam'
+    || getFlipTopProfile(id)?.leagueStatus === 'memoriam';
+}
+
 export function changeRivalryHeat(state: GameState, mcId: ID, rivalId: ID, delta: number): Rivalry {
-  const rivalry = state.mcs[mcId]!.rivalries[rivalId] ??= { heat: 0 };
+  if (isMemoriamMc(mcId) || isMemoriamMc(rivalId)) return { heat: 0 };
+  const mc = ensureMcFromPool(state, mcId) ?? state.mcs[mcId];
+  if (!mc) return { heat: 0 };
+  if (delta > 0) ensureMcFromPool(state, rivalId);
+  const rivalry = mc.rivalries[rivalId] ??= { heat: 0 };
   const previous = rivalry.heat;
   rivalry.heat = clamp(previous + delta, 0, 100);
   if (previous < GRUDGE_HEAT || rivalry.heat < GRUDGE_HEAT) delete rivalry.calledOut;
@@ -61,7 +72,8 @@ export function getShowcaseGrudge(
     const mc = state.mcs[mcId];
     if (mc?.status !== 'signed') continue;
     for (const rivalId of sideB) {
-      const rival = state.mcs[rivalId];
+      if (isMemoriamMc(rivalId)) continue;
+      const rival = getMcById(state, rivalId);
       if (!rival || rival.status === 'signed' || rival.status === 'retired') continue;
       const heat = rivalryHeat(state, mcId, rivalId);
       if (heat < GRUDGE_HEAT || (grudge && grudge.heat >= heat)) continue;
@@ -93,11 +105,13 @@ export function recordBattleRivalries(state: GameState, result: BattleResult): v
 
   for (const a of A.mcIds) {
     for (const b of B.mcIds) {
-      const mcA = state.mcs[a];
-      const mcB = state.mcs[b];
-      const player = A.isPlayer ? mcA : mcB;
-      const opponent = A.isPlayer ? mcB : mcA;
+      if (isMemoriamMc(a) || isMemoriamMc(b)) continue;
+      const viewA = getMcById(state, a);
+      const viewB = getMcById(state, b);
+      const player = A.isPlayer ? viewA : viewB;
+      const opponent = A.isPlayer ? viewB : viewA;
       if (player?.status !== 'signed' || !opponent || opponent.status === 'signed' || opponent.status === 'retired') continue;
+      if (!ensureMcFromPool(state, a) || !ensureMcFromPool(state, b)) continue;
       const rematch = setup.grudge?.mcId === a && setup.grudge.rivalId === b;
       if (rematch) {
         changeRivalryHeat(state, a, b, -50);

@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearAllSaves,
+  FAST_FORWARD_UNLOCK_MESSAGE,
+  getAllKnownMcs,
+  getCatalogMc,
+  getMcById,
   getWeekIndex,
+  isFastForwardUnlocked,
   useGame,
 } from '@/engine';
-import { TICKS_PER_WEEK } from '@/types/game';
-import { STUDIO_WEEKLY_UPKEEP } from '@/data/balance';
+import { setClockSpeed, toggleClockPause } from '@/engine/clock';
+import { ensureMcFromPool, instantiateMc } from '@/engine/utils';
+import { ISABUHAY_ID, STUDIO_WEEKLY_UPKEEP } from '@/data/balance';
+import { MC_POOL, MC_POOL_BY_ID } from '@/data/mcPool';
+import { STARTER_MCS } from '@/data/starterMcs';
+import { TICKS_PER_WEEK, type MCTemplate } from '@/types/game';
 
 describe('clock & career lifecycle', () => {
   beforeEach(() => {
@@ -47,6 +56,7 @@ describe('clock & career lifecycle', () => {
     expect(state.studio.stations.length).toBe(2);
     expect(state.rosterOrder).toEqual(['mc-lodi-kalabaw']);
     expect(state.mcs['mc-lodi-kalabaw']?.status).toBe('signed');
+    expect(Object.keys(state.mcs).sort()).toEqual(STARTER_MCS.map((mc) => mc.id).sort());
     expect(state.unlocks.venues).toContain('venue-barangay-court');
     expect(state.unlocks.tournaments).toContain('tourney-rookie-cypher-open');
     expect(state.calendar.length).toBeGreaterThanOrEqual(5);
@@ -115,7 +125,7 @@ describe('clock & career lifecycle', () => {
       .getState()
       .actions.scheduleShowcase(
         ['mc-kid-bagyo'],
-        ['mc-rival-balut'],
+        ['mc-tito-barbs'],
         'venue-barangay-court',
         '1v1',
       );
@@ -154,5 +164,159 @@ describe('clock & career lifecycle', () => {
         (l) => l.kind === 'ad_revenue' && l.note.includes('Weekly'),
       );
     expect(ledgerHasWeeklyAd).toBe(true);
+  });
+
+  it('locks fast-forward (2x/3x) until T5, Isabuhay, or New Game+ and clamps on unpause', () => {
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Lock Test Records',
+      starterMcId: 'mc-lodi-kalabaw',
+      seed: 101,
+      difficulty: 'standard',
+    });
+
+    const fresh = useGame.getState().state!;
+    expect(isFastForwardUnlocked(fresh)).toBe(false);
+
+    // Direct engine helper rejects 2x/3x without mutating speed or paused state.
+    const draft = structuredClone(fresh);
+    draft.clock.paused = true;
+    draft.clock.speed = 1;
+    expect(setClockSpeed(draft, 2)).toEqual({ ok: false, message: FAST_FORWARD_UNLOCK_MESSAGE });
+    expect(setClockSpeed(draft, 3)).toEqual({ ok: false, message: FAST_FORWARD_UNLOCK_MESSAGE });
+    expect(draft.clock).toMatchObject({ speed: 1, paused: true });
+
+    // Store action also refuses 2x/3x while locked without mutating state reference.
+    const beforeRef = useGame.getState().state!;
+    actions.setSpeed(2);
+    actions.setSpeed(3);
+    expect(useGame.getState().state).toBe(beforeRef);
+    expect(useGame.getState().state!.clock.speed).toBe(1);
+
+    // Unpausing a tampered/legacy paused speed > 1 clamps back to 1 when locked.
+    draft.clock.speed = 3;
+    draft.clock.paused = true;
+    toggleClockPause(draft);
+    expect(draft.clock).toEqual({ ...draft.clock, paused: false, speed: 1 });
+
+    // Unlock via T5 studio tier.
+    const atTier5 = structuredClone(fresh);
+    atTier5.studio.tier = 5;
+    expect(isFastForwardUnlocked(atTier5)).toBe(true);
+    expect(setClockSpeed(atTier5, 3)).toEqual({ ok: true });
+    expect(atTier5.clock).toMatchObject({ speed: 3, paused: false });
+
+    // Unlock via studio-5 achievement (even at tier 1).
+    const withStudioAch = structuredClone(fresh);
+    withStudioAch.career.achievements['studio-5'] = { generation: 0, date: { year: 2, month: 1, week: 1 } };
+    expect(isFastForwardUnlocked(withStudioAch)).toBe(true);
+
+    // Unlock via isabuhay achievement.
+    const withIsaAch = structuredClone(fresh);
+    withIsaAch.career.achievements.isabuhay = { generation: 0, date: { year: 2, month: 11, week: 4 } };
+    expect(isFastForwardUnlocked(withIsaAch)).toBe(true);
+
+    // Unlock via Isabuhay Hall of Fame entry.
+    const withHof = structuredClone(fresh);
+    withHof.career.hallOfFame.push({
+      id: 'hof-isa-1',
+      kind: 'isabuhay',
+      generation: 0,
+      year: 2,
+      honorees: [],
+      citation: 'Champion',
+      prize: 500_000,
+    });
+    expect(isFastForwardUnlocked(withHof)).toBe(true);
+
+    // Unlock via Isabuhay trophy.
+    const withTrophy = structuredClone(fresh);
+    withTrophy.tournaments.trophies.push({
+      id: 'trophy-isa-1',
+      tournamentDefId: ISABUHAY_ID,
+      tournamentInstanceId: 'tinst-1',
+      name: 'Isabuhay Championship Belt',
+      year: 2,
+      mcIds: ['mc-lodi-kalabaw'],
+      awardedOn: { year: 2, month: 11, week: 4 },
+    });
+    expect(isFastForwardUnlocked(withTrophy)).toBe(true);
+
+    // Unlock persists in New Game+ (generation > 0) even with tier 1 and empty trophies.
+    const ngPlus = structuredClone(fresh);
+    ngPlus.career.generation = 1;
+    expect(isFastForwardUnlocked(ngPlus)).toBe(true);
+    expect(setClockSpeed(ngPlus, 2)).toEqual({ ok: true });
+    expect(ngPlus.clock.speed).toBe(2);
+  });
+
+  it('lazily resolves catalog MCs, seeds initialRecord, and blocks memoriam templates', () => {
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Catalog Records',
+      starterMcId: 'mc-lodi-kalabaw',
+      seed: 77,
+      difficulty: 'standard',
+    });
+
+    const state = useGame.getState().state!;
+    expect(Object.keys(state.mcs)).toHaveLength(STARTER_MCS.length);
+
+    const starterIds = new Set(STARTER_MCS.map((mc) => mc.id));
+    const nonStarter = MC_POOL.find((mc) => !starterIds.has(mc.id) && mc.leagueStatus !== 'memoriam');
+    expect(nonStarter).toBeDefined();
+    if (nonStarter) {
+      expect(state.mcs[nonStarter.id]).toBeUndefined();
+      const viaCatalog = getCatalogMc(nonStarter.id);
+      expect(viaCatalog?.id).toBe(nonStarter.id);
+      expect(getCatalogMc(nonStarter.id)).toBe(viaCatalog);
+      expect(getMcById(state, nonStarter.id)).toBe(viaCatalog);
+      expect(state.mcs[nonStarter.id]).toBeUndefined();
+
+      const known = getAllKnownMcs(state);
+      expect(known).toHaveLength(MC_POOL.length);
+      expect(known.find((mc) => mc.id === 'mc-lodi-kalabaw')?.status).toBe('signed');
+      expect(known.find((mc) => mc.id === nonStarter.id)).toBe(viaCatalog);
+
+      const draft = structuredClone(state);
+      const spawned = ensureMcFromPool(draft, nonStarter.id);
+      expect(spawned).toBeDefined();
+      expect(spawned).not.toBe(viaCatalog);
+      expect(draft.mcs[nonStarter.id]).toBe(spawned);
+    }
+
+    const base = STARTER_MCS[0]!;
+    const withRecord: MCTemplate = {
+      ...base,
+      id: 'mc-test-seeded',
+      hometown: 'Baybay City, Leyte',
+      initialRecord: { wins: 13, losses: 1, draws: 2, championships: 1 },
+    };
+    const seeded = instantiateMc(withRecord);
+    expect(seeded.record).toMatchObject({
+      wins: 13,
+      losses: 1,
+      draws: 2,
+      koWins: 0,
+      championships: 1,
+      battlesPlayed: 16,
+    });
+
+    const memoriamTpl: MCTemplate = {
+      ...base,
+      id: 'mc-test-memoriam',
+      leagueStatus: 'memoriam',
+    };
+    MC_POOL_BY_ID[memoriamTpl.id] = memoriamTpl;
+    try {
+      expect(instantiateMc(memoriamTpl).status).toBe('retired');
+      const draft = structuredClone(state);
+      expect(ensureMcFromPool(draft, memoriamTpl.id)).toBeUndefined();
+      expect(draft.mcs[memoriamTpl.id]).toBeUndefined();
+    } finally {
+      delete MC_POOL_BY_ID[memoriamTpl.id];
+    }
   });
 });

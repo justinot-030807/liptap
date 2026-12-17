@@ -1,10 +1,11 @@
-import { GEAR_BY_ID, TRAITS } from '@/data';
+import { GEAR_BY_ID, getFlipTopProfile, MC_POOL_BY_ID, TRAITS } from '@/data';
 import { CALLOUT_EVENT, WEEKLY_EVENTS, type WeeklyEventDefinition } from '@/data/events';
 import { formatPeso } from '@/lib/utils';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import { CORE_STAT_KEYS, STAT_CAP, type GameState, type MC, type Range, type WeeklyEvent } from '@/types/game';
 import { changeRivalryHeat, findRivalCallout, markCallout, rivalryHeat } from './rivalry';
-import { applyCash, checkUnlocks, clamp, err, getWeekIndex, ok, pushNotification, recordContentUnlock } from './utils';
+import { getMcById } from './selectors';
+import { applyCash, checkUnlocks, clamp, ensureMcFromPool, err, getAllKnownMcs, getWeekIndex, ok, pushNotification, recordContentUnlock } from './utils';
 import { eventRng, nextEventWeek } from './world';
 
 const EVENT_DEFINITIONS = new Map(
@@ -16,8 +17,8 @@ export function getWeeklyEventDefinition(id: string): WeeklyEventDefinition | un
 }
 
 export function formatWeeklyEventText(state: GameState, event: WeeklyEvent, text: string): string {
-  const mc = event.mcId ? state.mcs[event.mcId] : undefined;
-  const rival = event.rivalId ? state.mcs[event.rivalId] : undefined;
+  const mc = event.mcId ? getMcById(state, event.mcId) : undefined;
+  const rival = event.rivalId ? getMcById(state, event.rivalId) : undefined;
   return text.replaceAll('{mc}', () => mc?.stageName ?? 'ang crew')
     .replaceAll('{rival}', () => rival?.stageName ?? 'ang karibal');
 }
@@ -43,7 +44,11 @@ export function processWeeklyEvent(state: GameState): void {
 
 function drawWeeklyEvent(state: GameState, week: number): WeeklyEvent | null {
   const roster = state.rosterOrder.map((id) => state.mcs[id]).filter((mc): mc is MC => mc?.status === 'signed');
-  const rivals = Object.values(state.mcs).filter((mc) => mc.status === 'rival');
+  const rivals = getAllKnownMcs(state).filter(
+    (mc) => mc.status === 'rival'
+      && MC_POOL_BY_ID[mc.id]?.leagueStatus !== 'memoriam'
+      && getFlipTopProfile(mc.id)?.leagueStatus !== 'memoriam',
+  );
   const eligible = WEEKLY_EVENTS.flatMap((def) => {
     if (def.unlock && !state.unlocks.events.includes(def.id)) return [];
     const gate = def.trigger;
@@ -157,13 +162,24 @@ export function resolveWeeklyEvent(
       mc.traits = mc.traits.filter((trait) => trait !== effect.loseTrait);
       chip(`Lost ${TRAITS[effect.loseTrait].name}`, 'neutral');
     }
-    const rival = event.rivalId ? state.mcs[event.rivalId] : undefined;
-    if (effect.heat && rival && rival.status !== 'signed' && rival.status !== 'retired') {
-      const oldHeat = rivalryHeat(state, mc.id, rival.id);
-      const heat = effect.heat < 0 && mc.personality === 'humble' ? effect.heat - 5 : effect.heat;
-      changeRivalryHeat(state, rival.id, mc.id, heat);
-      if (heat < 0 || event.definitionId === CALLOUT_EVENT.id) changeRivalryHeat(state, mc.id, rival.id, heat);
-      delta('Rivalry Heat', rivalryHeat(state, mc.id, rival.id) - oldHeat);
+    const rivalView = event.rivalId ? getMcById(state, event.rivalId) : undefined;
+    if (
+      effect.heat &&
+      event.rivalId &&
+      rivalView &&
+      rivalView.status !== 'signed' &&
+      rivalView.status !== 'retired' &&
+      MC_POOL_BY_ID[event.rivalId]?.leagueStatus !== 'memoriam' &&
+      getFlipTopProfile(event.rivalId)?.leagueStatus !== 'memoriam'
+    ) {
+      const rival = ensureMcFromPool(state, event.rivalId);
+      if (rival) {
+        const oldHeat = rivalryHeat(state, mc.id, rival.id);
+        const heat = effect.heat < 0 && mc.personality === 'humble' ? effect.heat - 5 : effect.heat;
+        changeRivalryHeat(state, rival.id, mc.id, heat);
+        if (heat < 0 || event.definitionId === CALLOUT_EVENT.id) changeRivalryHeat(state, mc.id, rival.id, heat);
+        delta('Rivalry Heat', rivalryHeat(state, mc.id, rival.id) - oldHeat);
+      }
     }
   }
   if (effect.unlockGear && !state.unlocks.gear.includes(effect.unlockGear)) {

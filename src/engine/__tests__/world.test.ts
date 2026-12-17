@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { MC_POOL } from '@/data';
 import { CALLOUT_EVENT, WEEKLY_EVENTS } from '@/data/events';
+import { STARTER_MCS } from '@/data/starterMcs';
 import { useGame } from '@/engine';
 import { finishBattle, scheduleShowcase, skipRound, startBattle, startGrudgeMatch } from '@/engine/battle';
 import { advanceSimulationTicks, createNewGameState } from '@/engine/clock';
@@ -7,11 +9,16 @@ import { getRenewalTerms, processWeeklyContracts, renewContract } from '@/engine
 import { getWeeklyEventDefinition, processWeeklyEvent, resolveWeeklyEvent } from '@/engine/events';
 import { exportSaveFile, importSaveFile } from '@/engine/persistence';
 import { changeRivalryHeat, recordBattleRivalries, rivalryHeat } from '@/engine/rivalry';
-import { dateFromWeekIndex } from '@/engine/utils';
+import { dateFromWeekIndex, ensureMcFromPool } from '@/engine/utils';
 import { SAVE_VERSION, TICKS_PER_WEEK, type GameState } from '@/types/game';
 
 const PLAYER = 'mc-lodi-kalabaw';
-const RIVAL = 'mc-rival-balut';
+const STARTER_IDS = new Set(STARTER_MCS.map((mc) => mc.id));
+const RIVAL = (
+  MC_POOL.filter((mc) => !STARTER_IDS.has(mc.id) && mc.leagueStatus !== 'memoriam' && mc.startsAs === 'rival')
+    .sort((a, b) => a.level - b.level || a.id.localeCompare(b.id))[0]
+  ?? MC_POOL.find((mc) => !STARTER_IDS.has(mc.id) && mc.leagueStatus !== 'memoriam')
+)!.id;
 const COURT = 'venue-barangay-court';
 
 function newCareer(seed = 9816): GameState {
@@ -104,12 +111,14 @@ describe('weekly world simulation', () => {
   it('captures top-20 movement at the next weekly tick', () => {
     const state = newCareer();
     const before = state.world.rankings.entries;
-    expect(before).toHaveLength(Object.keys(state.mcs).length);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.length).toBeLessThanOrEqual(20);
     const rising = before[2]!;
-    state.mcs[rising.mcId]!.record.wins += 100;
+    ensureMcFromPool(state, rising.mcId)!.record.wins += 100;
+    const contenderBase = ensureMcFromPool(state, RIVAL)!;
     for (let i = 0; i < 3; i++) {
       const id = `new-contender-${i}`;
-      state.mcs[id] = { ...structuredClone(state.mcs[RIVAL]!), id };
+      state.mcs[id] = { ...structuredClone(contenderBase), id };
     }
     expect(state.world.rankings.entries[0]!.mcId).not.toBe(rising.mcId);
 
@@ -119,6 +128,18 @@ describe('weekly world simulation', () => {
     expect(state.world.rankings.entries[0]).toMatchObject({
       mcId: rising.mcId, rank: 1, previousRank: rising.rank,
     });
+  });
+
+  it('excludes inactive and retired FlipTop veterans from Top 20 until signed or battled', () => {
+    const state = newCareer();
+    expect(state.world.rankings.entries.some((entry) => entry.mcId === 'mc-ft-batas')).toBe(false);
+    expect(state.mcs['mc-ft-batas']).toBeUndefined();
+
+    const batas = ensureMcFromPool(state, 'mc-ft-batas')!;
+    batas.record.battlesPlayed += 1;
+    batas.record.wins += 100;
+    advanceSimulationTicks(state, TICKS_PER_WEEK, []);
+    expect(state.world.rankings.entries[0]?.mcId).toBe('mc-ft-batas');
   });
 });
 

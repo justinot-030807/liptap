@@ -65,6 +65,12 @@ const TACTIC_SHORT: Record<BattleTactic, string> = {
 const KAIRO_BAR =
   'rounded border-2 border-[#2a1d15] bg-[#fffdf5] shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_2px_0_#2a1d15]';
 
+const ANYGMA_ID: ID = 'mc-ft-anygma';
+
+function isHostEventKind(kind?: BattleEvent['kind']): boolean {
+  return kind === 'host_call' || kind === 'round_start' || kind === 'time_call' || kind === 'verdict';
+}
+
 const barLanguages = new Map(BAR_LINES.map((bar) => [bar.id, bar.language]));
 const barLanguageTag = { english: 'en', tagalog: 'tl', taglish: 'fil', bisaya: 'ceb', ilonggo: 'hil' };
 
@@ -224,6 +230,7 @@ function StageSpeechBubble({
   text,
   align,
   label,
+  tag,
   emote,
   lang,
   pulse,
@@ -232,6 +239,7 @@ function StageSpeechBubble({
   text: string;
   align: 'left' | 'center' | 'right';
   label?: string;
+  tag?: string;
   emote?: EmoteKind | null;
   lang?: string;
   pulse?: boolean;
@@ -270,9 +278,18 @@ function StageSpeechBubble({
         </span>
       )}
       <div className="min-w-0 leading-tight">
-        {label && (
-          <span className={cn('mr-1 font-[family-name:var(--font-pixel)] text-[9px] font-bold uppercase', labelColor)}>
-            {label}
+        {(label || tag) && (
+          <span className="mr-1 inline-flex items-center gap-1 align-baseline">
+            {label && (
+              <span className={cn('font-[family-name:var(--font-pixel)] text-[9px] font-bold uppercase', labelColor)}>
+                {label}
+              </span>
+            )}
+            {tag && (
+              <span className="rounded-xs border border-[#824505]/45 bg-[#fff3d1] px-1 py-px font-game text-[8px] font-bold leading-none uppercase text-[#824505]">
+                {tag}
+              </span>
+            )}
           </span>
         )}
         <span lang={lang} className="line-clamp-2 block font-game text-[11px] font-semibold leading-snug text-[#2a1d15] sm:line-clamp-3 sm:text-xs">
@@ -659,6 +676,12 @@ export function BattleStage({
   const player = sideB.isPlayer && !sideA.isPlayer ? sideB : sideA;
   const availableTactics = TACTIC_LIST.filter((tactic) => !tactic.teamOnly || battle.setup.format === '2v2');
   const is2v2 = battle.setup.format === '2v2';
+  const anygmaCompeting =
+    sideA.mcIds.includes(ANYGMA_ID) || sideB.mcIds.includes(ANYGMA_ID);
+  const hostName = anygmaCompeting ? 'GUEST HOST' : 'ANYGMA';
+  const hostTag = anygmaCompeting ? undefined : 'HOST';
+  const hostAlt = anygmaCompeting ? 'Guest Host' : 'Anygma — Battle Host';
+  const hostStageLabel = anygmaCompeting ? t('guestHost') : t('host');
 
   if (battle.phase === 'prep') {
     return (
@@ -697,6 +720,14 @@ export function BattleStage({
     .map((id) => getMcById(state, id))
     .filter((m): m is MC => Boolean(m));
   const playerMcs = player.side === 'A' ? sideAMcs : sideBMcs;
+  const sideAHometown =
+    !is2v2 && sideAMcs[0]?.hometown && sideAMcs[0].hometown !== 'Unlisted'
+      ? sideAMcs[0].hometown
+      : undefined;
+  const sideBHometown =
+    !is2v2 && sideBMcs[0]?.hometown && sideBMcs[0].hometown !== 'Unlisted'
+      ? sideBMcs[0].hometown
+      : undefined;
 
   const sideAStamina = sideAMcs.length
     ? Math.round(
@@ -716,7 +747,7 @@ export function BattleStage({
   const currentRoundObj = battle.rounds.find(
     (r) => r.number === (latestEvent?.round ?? battle.currentRound),
   );
-  const hostCall = ['host_call', 'round_start', 'time_call', 'verdict'].includes(latestEvent?.kind ?? '');
+  const hostCall = isHostEventKind(latestEvent?.kind);
   const speaker = hostCall
     ? undefined
     : latestEvent?.mcId
@@ -810,13 +841,14 @@ export function BattleStage({
       </div>
     ) : (
       revealedEvents.map((ev) => {
-        const lineSpeaker = ev.mcId
-          ? getMcById(state, ev.mcId)?.stageName
-          : ev.side === 'A'
-            ? sideA.displayName
-            : ev.side === 'B'
-              ? sideB.displayName
-              : 'HOST';
+        const isHostLine = isHostEventKind(ev.kind) || (!ev.mcId && !ev.side);
+        const lineSpeaker = isHostLine
+          ? hostName
+          : ev.mcId
+            ? getMcById(state, ev.mcId)?.stageName
+            : ev.side === 'A'
+              ? sideA.displayName
+              : sideB.displayName;
         return (
           <div
             key={ev.id}
@@ -831,9 +863,14 @@ export function BattleStage({
                   {ev.round === 4 ? 'OT' : `Round ${ev.round}`}
                 </span>
                 <span className="font-game font-bold">
-                  {ev.side && <span className="side-shape" data-side={ev.side} aria-hidden="true" />}
+                  {!isHostLine && ev.side && <span className="side-shape" data-side={ev.side} aria-hidden="true" />}
                   {lineSpeaker}
                 </span>
+                {isHostLine && hostTag && (
+                  <span className="rounded-xs border border-[#824505]/45 bg-[#fff3d1] px-1 py-px font-game text-[9px] font-bold leading-none text-[#824505]">
+                    {hostTag}
+                  </span>
+                )}
                 {ev.popup && (
                   <span className="rounded border border-[#2a1d15] bg-[#ffbe2e] px-1.5 py-0.5 font-[family-name:var(--font-pixel)] text-[9px] font-bold text-[#2a1d15]">
                     {ev.popup}
@@ -877,6 +914,11 @@ export function BattleStage({
             <div className="truncate font-game text-xs font-bold leading-tight text-[#0e5a50] sm:text-sm">
               <span className="side-shape" data-side="A" aria-hidden="true" />
               {sideA.displayName}
+              {sideAHometown && (
+                <span className="hidden text-[11px] font-medium text-[#5a452e] lg:inline">
+                  {' · '}{sideAHometown}
+                </span>
+              )}
             </div>
             <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold leading-none tabular-nums text-[#5a452e]">
               <span>STM</span>
@@ -987,6 +1029,11 @@ export function BattleStage({
           )}
           <div className="min-w-0 flex-1 text-right">
             <div className="truncate font-game text-xs font-bold leading-tight text-[#992323] sm:text-sm">
+              {sideBHometown && (
+                <span className="hidden text-[11px] font-medium text-[#5a452e] lg:inline">
+                  {sideBHometown}{' · '}
+                </span>
+              )}
               {sideB.displayName}
               <span className="side-shape ml-1 mr-0!" data-side="B" aria-hidden="true" />
             </div>
@@ -1148,13 +1195,14 @@ export function BattleStage({
           </div>
 
           {/* Center-Stage Host */}
-          <div className="relative flex flex-col items-center justify-end" aria-label={t('host')}>
+          <div className="relative flex flex-col items-center justify-end" aria-label={hostStageLabel}>
             {showHostBubble && (
               <StageSpeechBubble
                 key={`host-${latestEvent?.id ?? 'idle'}-${showStrategyPanel ? battle.currentRound : 'live'}`}
                 text={hostBubbleText}
                 align="center"
-                label="HOST"
+                label={hostName}
+                tag={hostTag}
                 pulse={hostCall && isBeatPulse && !reducedMotion}
                 accent="gold"
               />
@@ -1166,7 +1214,7 @@ export function BattleStage({
             {host && (
               <img
                 key={latestEvent?.id}
-                alt="Host"
+                alt={hostAlt}
                 src={host.src}
                 className={cn(
                   'pixel relative z-10 translate-y-[2px] object-contain object-bottom',
@@ -1175,6 +1223,12 @@ export function BattleStage({
                 )}
               />
             )}
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-xs border border-[#2a1d15] bg-[#fff3d1]/95 px-1.5 py-px font-[family-name:var(--font-pixel)] text-[8px] font-bold leading-none text-[#2a1d15] shadow-[0_1px_0_#2a1d15]"
+            >
+              {hostName}
+            </span>
           </div>
 
           {/* Side B MC(s) */}
@@ -1470,21 +1524,28 @@ export function BattleStage({
                       <span
                         className={cn(
                           'font-[family-name:var(--font-pixel)] text-[10px] font-bold',
-                          latestEvent.side === 'A'
-                            ? 'text-[#0e5a50]'
-                            : latestEvent.side === 'B'
-                              ? 'text-[#992323]'
-                              : 'text-[#85450b]',
+                          !speaker
+                            ? 'text-[#85450b]'
+                            : latestEvent.side === 'A'
+                              ? 'text-[#0e5a50]'
+                              : latestEvent.side === 'B'
+                                ? 'text-[#992323]'
+                                : 'text-[#85450b]',
                         )}
                       >
-                        {latestEvent.mcId
-                          ? getMcById(state, latestEvent.mcId)?.stageName ?? latestEvent.side
-                          : latestEvent.side === 'A'
-                            ? sideA.displayName
-                            : latestEvent.side === 'B'
-                              ? sideB.displayName
-                              : 'HOST'}
+                        {!speaker
+                          ? hostName
+                          : latestEvent.mcId
+                            ? getMcById(state, latestEvent.mcId)?.stageName ?? latestEvent.side
+                            : latestEvent.side === 'A'
+                              ? sideA.displayName
+                              : sideB.displayName}
                       </span>
+                      {!speaker && hostTag && (
+                        <span className="rounded-xs border border-[#824505]/45 bg-[#fff3d1] px-1 py-0.5 font-game text-[9px] font-bold leading-none text-[#824505]">
+                          {hostTag}
+                        </span>
+                      )}
                       {speakerTactic && (
                         <span className="rounded border border-[#2a1d15]/50 bg-[#fffdf5] px-1 py-0.5 text-[10px] font-semibold text-[#5a452e]">
                           {TACTIC_SHORT[speakerTactic]}

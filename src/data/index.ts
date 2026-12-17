@@ -6,4 +6,5 @@ export * from './upgrades';
 export * from './venues';
 export * from './tournaments';
 export * from './bars';
+export * from './fliptopRoster';
 export * from './mcPool';

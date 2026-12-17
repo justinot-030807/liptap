@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { JUDGES, TACTIC_LIST } from '../../src/data/battle';
+import { slotKey } from '../../src/engine/saveKeys';
 import { formatPeso } from '../../src/lib/utils';
 import { expect, test } from './fixtures';
 import {
@@ -21,6 +23,7 @@ import {
   screenshot,
   startDrill,
   starter,
+  waitForVisualAssets,
 } from './gameplay';
 
 test('title shows a new-career form', async ({ page }) => {
@@ -74,7 +77,7 @@ test('a showcase plays all three rounds and awards the scorecard purse and fame'
       `Tactic ${tactic.name}`,
     );
   }
-  await expect(stage.getByRole('img', { name: 'Host', exact: true })).toBeVisible();
+  await expect(stage.getByRole('img', { name: 'Anygma — Battle Host', exact: true })).toBeVisible();
   await screenshot(page, 'battle-stage');
 
   await playBattle(stage, async () => {
@@ -113,10 +116,11 @@ test('a showcase plays all three rounds and awards the scorecard purse and fame'
 test('the Rookie Cypher Open winner earns a trophy through the finals', async ({ page }) => {
   test.setTimeout(150_000);
   const advanceTime = await openFastSim(page);
-  // The manager name participates in the career seed. This career wins with
-  // Lodi's Wordplay Scheme after one Multis Notebook drill.
+  // The manager name participates in the career seed. `'Pulse'` wins all three
+  // Rookie Cypher Open rounds on standard with Lodi's Wordplay Scheme after one
+  // Multis Notebook drill (no overtime) against the 430-MC FlipTop pool.
   await openNewCareer(page);
-  await page.getByLabel('Manager name', { exact: true }).fill('Echo');
+  await page.getByLabel('Manager name', { exact: true }).fill('Pulse');
   await launchCareer(page);
   await startDrill(page);
   await finishDrill(page, advanceTime);
@@ -166,6 +170,9 @@ test('reloading and continuing restores the whole manual save state', async ({ p
   await launchCareer(page);
   await startDrill(page);
   const before = await saveCareer(page, 'slot-1', advanceTime);
+  const rawSaveLength = await page.evaluate((key) => localStorage.getItem(key)!.length, slotKey('slot-1'));
+  expect(rawSaveLength, 'Lazy-pool manual save stays compact').toBeLessThan(150_000);
+  expect(Object.keys(before.mcs).length, 'Lazy-pool save only stores materialized MCs').toBeLessThan(25);
   expect(before.training.active).toHaveLength(1);
   expect(before.clock.paused).toBe(true);
   await finishDrill(page, advanceTime);
@@ -185,4 +192,62 @@ test('reloading and continuing restores the whole manual save state', async ({ p
   const after = await saveCareer(page, 'slot-2', advanceTime);
   // Saving again stamps the new write time.
   expect(after).toEqual({ ...before, meta: { ...before.meta, updatedAt: after.meta.updatedAt } });
+});
+
+test('FlipTop directory lists all emcees and keeps In Memoriam view-only', async ({ page }, testInfo) => {
+  const qaShotDir = process.env.QA_SHOT_DIR;
+  const saveQaShot = async (name: string) => {
+    if (!qaShotDir) return;
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await waitForVisualAssets(page);
+    await page.screenshot({ path: join(qaShotDir, `${testInfo.project.name}-${name}.png`) });
+  };
+
+  await openTitle(page);
+  await launchCareer(page);
+  await openTab(page, /^Almanac\b/, 'Almanac & Cash');
+  await activate(page.getByRole('button', { name: 'FlipTop', exact: true }));
+  await expectScreen(page, heading(page, 'FlipTop Emcee Archive'), 'FlipTop Directory');
+  await expect(page.getByText(/of 433 emcees/)).toBeVisible();
+  await saveQaShot('directory');
+
+  const dirSearch = page.getByLabel('Search emcee, hometown, or crew', { exact: true });
+  await dirSearch.fill('Anygma');
+  const anygmaCard = page.getByRole('button', { name: /\bAnygma\b/ });
+  await expect(anygmaCard).toBeVisible();
+  await expect(anygmaCard).toContainText('Pasig City');
+  await activate(page.getByRole('button', { name: 'Clear search', exact: true }));
+
+  const filters = page.getByRole('group', { name: 'Quick filters', exact: true });
+  await activate(filters.getByRole('button', { name: 'Uprising', exact: true }));
+  await expect(page.getByRole('button', { name: /\b(Batas|BLKD)\b/ }).first()).toBeVisible();
+
+  await activate(filters.getByRole('button', { name: 'In Memoriam', exact: true }));
+  const lilJohnCard = page.getByRole('button', { name: /\bLilJohn\b/ });
+  await expect(lilJohnCard).toBeVisible();
+  await expect(page.getByRole('button', { name: /\bRomano\b/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /\bBender\b/ })).toBeVisible();
+  await saveQaShot('directory-memoriam');
+
+  await activate(lilJohnCard);
+  const dialog = page.getByRole('dialog', { name: 'LilJohn' });
+  await expectScreen(page, dialog, 'LilJohn Memorial');
+  await expect(dialog.getByText('In Memoriam', { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /\b(Book|Sign|Scout)\b/i })).toHaveCount(0);
+  await activate(dialog.getByRole('button', { name: 'Close', exact: true }));
+  await expect(dialog).toBeHidden();
+
+  await openTab(page, /\bBattles?\b/, 'Showcase Matchmaking');
+  const oppSearch = page.getByLabel('Search opponents', { exact: true });
+  await oppSearch.fill('Loonie');
+  const loonieCard = page.getByRole('button', { name: /\bLoonie\b/ });
+  await expect(loonieCard).toBeVisible();
+  await expect(loonieCard).toContainText('8-1');
+
+  await oppSearch.fill('LilJohn');
+  const opponentsPane = page.getByRole('group', { name: 'Filter opponents', exact: true }).locator('..');
+  await expect(opponentsPane.getByText('No opponents match this filter.', { exact: true })).toBeVisible();
+  await expect(opponentsPane.getByRole('button', { name: /\bLilJohn\b/i })).toHaveCount(0);
+  await expect(opponentsPane.getByRole('button', { name: /Book & Prepare/i })).toHaveCount(0);
 });

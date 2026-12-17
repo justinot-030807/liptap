@@ -201,10 +201,21 @@ export async function startDrill(page: Page) {
 
 export async function finishDrill(page: Page, advanceTime: AdvanceTime) {
   const clock = page.getByRole('group', { name: 'Simulation speed' });
-  await activate(clock.getByRole('button', { name: '3x', exact: true }));
-  // Multis Notebook takes six ticks. The 3x clock advances every 300ms.
-  await advanceTime(6 * 300);
-  await activate(clock.getByRole('button', { name: 'Pause', exact: true }));
+  await expect(clock.getByRole('button', { name: '2x', exact: true })).toHaveCount(0);
+  await expect(clock.getByRole('button', { name: '3x', exact: true })).toHaveCount(0);
+  const locked = clock.getByRole('button', { name: /Fast-forward locked/i });
+  await expect(locked).toBeVisible();
+  const pause = clock.getByRole('button', { name: 'Pause', exact: true });
+  const oneX = clock.getByRole('button', { name: '1x', exact: true });
+  const wasPaused = (await pause.getAttribute('aria-pressed')) === 'true';
+  await activate(locked);
+  await expect(page.getByRole('status').filter({ hasText: /Fast-Forward Locked/i }).first()).toBeVisible();
+  await expect(pause).toHaveAttribute('aria-pressed', String(wasPaused));
+  await expect(oneX).toHaveAttribute('aria-pressed', String(!wasPaused));
+  await activate(oneX);
+  // Multis Notebook takes six ticks. The 1x clock advances every 900ms while fast-forward is locked.
+  await advanceTime(6 * 900);
+  await activate(pause);
   await expect(page.getByRole('progressbar', { name: `${starter} training progress` })).toHaveCount(0);
 }
 

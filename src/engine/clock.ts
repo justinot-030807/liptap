@@ -1,6 +1,5 @@
 import {
   GEAR,
-  MC_POOL,
   MC_POOL_BY_ID,
   STAFF_CANDIDATES,
   STATION_LIST,
@@ -9,6 +8,7 @@ import {
 } from '@/data';
 import { DIFFICULTY_BALANCE, ISABUHAY_ID, STUDIO_WEEKLY_UPKEEP } from '@/data/balance';
 import { YEAR_END_DATE } from '@/data/career';
+import { STARTER_MCS } from '@/data/starterMcs';
 import { hashSeed } from '@/lib/rng';
 import type { ActionResult, GameFeedEvent } from '@/types/actions';
 import {
@@ -39,6 +39,7 @@ import {
   cloneState,
   commitRng,
   err,
+  getAllKnownMcs,
   getStaffSkillSum,
   getWeekIndex,
   instantiateMc,
@@ -75,6 +76,9 @@ export function createNewGameState(
       `Hindi mahanap ang starter MC ("${opts.starterMcId}").`,
     );
   }
+  if (starterTpl.leagueStatus === 'memoriam') {
+    return err('invalid_input', `${starterTpl.stageName} cannot be selected as a starter.`);
+  }
 
   const difficulty = Object.hasOwn(DIFFICULTY_BALANCE, opts.difficulty) ? opts.difficulty : 'standard';
   const preset = DIFFICULTY_BALANCE[difficulty];
@@ -84,8 +88,11 @@ export function createNewGameState(
   const now = new Date().toISOString();
   const startDate = { year: 1, month: 1 as const, week: 1 as const };
 
+  const initialTemplates = STARTER_MCS.some((tpl) => tpl.id === starterTpl.id)
+    ? STARTER_MCS
+    : [...STARTER_MCS, starterTpl];
   const mcs: Record<ID, MC> = {};
-  for (const tpl of MC_POOL) {
+  for (const tpl of initialTemplates) {
     const isStarter = tpl.id === starterTpl.id;
     mcs[tpl.id] = instantiateMc(
       tpl,
@@ -236,7 +243,8 @@ export function createNewGamePlusState(previous: GameState, legacyMcId: ID, feed
   }
 
   const generation = previous.career.generation + 1;
-  const template = MC_POOL_BY_ID[legacyMcId] ?? MC_POOL[0]!;
+  const legacyTpl = MC_POOL_BY_ID[legacyMcId];
+  const template = legacyTpl && legacyTpl.leagueStatus !== 'memoriam' ? legacyTpl : STARTER_MCS[0]!;
   const fresh = createNewGameState({
     managerName: previous.meta.managerName, labelName: previous.studio.labelName,
     starterMcId: template.id, difficulty: previous.career.difficulty,
@@ -253,7 +261,7 @@ export function createNewGamePlusState(previous: GameState, legacyMcId: ID, feed
     stats: { ...legacy.stats },
     potential: { ...legacy.potential },
     hidden: { ...legacy.hidden, clout: starter.hidden.clout },
-    record: starter.record,
+    record: { ...starter.record },
     energy: legacy.maxEnergy,
     mood: 'fired_up',
     equippedGear: {},
@@ -285,15 +293,42 @@ function nextIdSafe(seed: number): ID {
   return `save-${(seed >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function setClockSpeed(state: GameState, speed: GameSpeed): void {
+export const FAST_FORWARD_UNLOCK_MESSAGE =
+  'Fast-forward (2x/3x) unlocks at T5 Major Label Tower or Isabuhay Champion.';
+
+export function isFastForwardUnlocked(
+  state: Pick<GameState, 'studio' | 'career' | 'tournaments'>,
+): boolean {
+  if (state.studio.tier >= 5) return true;
+  if (state.career.generation > 0) return true;
+  if (Object.hasOwn(state.career.achievements, 'studio-5') && state.career.achievements['studio-5']) {
+    return true;
+  }
+  if (Object.hasOwn(state.career.achievements, 'isabuhay') && state.career.achievements['isabuhay']) {
+    return true;
+  }
+  if (state.career.hallOfFame.some((entry) => entry.kind === 'isabuhay')) return true;
+  return state.tournaments.trophies.some((trophy) => trophy.tournamentDefId === ISABUHAY_ID);
+}
+
+export function setClockSpeed(
+  state: GameState,
+  speed: GameSpeed,
+): { ok: true } | { ok: false; message: string } {
+  if ((speed === 2 || speed === 3) && !isFastForwardUnlocked(state)) {
+    return { ok: false, message: FAST_FORWARD_UNLOCK_MESSAGE };
+  }
   state.clock.speed = speed;
   state.clock.paused = speed === 0;
+  return { ok: true };
 }
 
 export function toggleClockPause(state: GameState): void {
   if (state.clock.paused) {
     state.clock.paused = false;
     if (state.clock.speed === 0) {
+      state.clock.speed = 1;
+    } else if (state.clock.speed > 1 && !isFastForwardUnlocked(state)) {
       state.clock.speed = 1;
     }
   } else {
@@ -581,7 +616,7 @@ function processWeeklyVideos(
 
 function maybeSpawnScoutingEvent(state: GameState): void {
   if (state.clock.date.week !== 2) return;
-  const freeAgents = Object.values(state.mcs).filter(
+  const freeAgents = getAllKnownMcs(state).filter(
     (m) => m.status === 'free_agent',
   );
   if (freeAgents.length === 0) return;

@@ -57,3 +57,41 @@ All third-party assets and audio libraries integrated into **LIPTAP: Battle Rap 
 
 ## Self-Hosted Fonts
 - **Silkscreen**, **Pixelify Sans**, **Atkinson Hyperlegible Next** (`@fontsource/*`) — **SIL Open Font License 1.1**
+
+---
+
+## Battle Rap Roster & Reference Data
+
+### Project Rap Sheet (`russluber/project-rap-sheet`)
+- **Source:** [`russluber/project-rap-sheet`](https://github.com/russluber/project-rap-sheet) (pinned `main` commit `fb11d1fdad56f5e9a284bb7583cf3f4befed86b4`, release manifest `2026-12-13T18:32:00Z`)
+- **Used in:** `src/data/fliptopRoster.ts` (1-on-1 FlipTop Battle League W-L-D records, unanimous-win counts, promo counts, and debut/latest event years)
+- **License:** **MIT License** — Copyright (c) 2026 Russel Luber
+
+```text
+MIT License
+
+Copyright (c) 2026 Russel Luber
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Public Directory & Statistical Reference Sources
+- **FlipTop Battle League Official Website** ([`fliptop.com.ph`](https://www.fliptop.com.ph/emcees)) — Public emcee directory metadata (stage names, divisions, hometowns, crew affiliations/`Reppin`, year joined, official tournament championship titles, and summarized profile bios). FlipTop and associated marks belong to FlipTop Kru Corp.; LIPTAP is an unofficial fan/tribute management game.
+- **Uprising Records Philippines** ([`uprisingrecords.com.ph/artists`](https://www.uprisingrecords.com.ph/artists)) — Public artist roster metadata (hometowns, roles, summarized bios, and membership announcements) for Uprising Records emcees.
+- **Matchbox Stats** ([`matchboxstats.com`](https://www.matchboxstats.com)) — Supplemental public 2-on-2 acapella W-L totals and lost-media/alias cross-reference (through December 2025, Ahon 16 Day 2).

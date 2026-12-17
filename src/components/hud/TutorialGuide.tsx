@@ -150,7 +150,7 @@ export function TutorialGuide({ state }: { state: GameState }) {
 
   return (
     <aside className="tutorial-guide" aria-label={t('tutorial')}>
-      <img src={CAST_ART.host} alt="" width={48} height={56} className="pixelated tutorial-host" />
+      <img src={CAST_ART.host} alt="Anygma — Battle Host" width={48} height={56} className="pixelated tutorial-host" />
       <div className="min-w-0">
         <p className="font-game font-semibold text-teal">{t('host')} {lesson && <span className="text-muted-foreground">· {t('guideProgress', { step: guide.step + 1, total: lessons.length })}</span>}</p>
         <div aria-live="polite" aria-atomic="true">

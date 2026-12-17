@@ -23,7 +23,7 @@ import {
   type TournamentInstance,
   type VenueDef,
 } from '@/types/game';
-import { isMcInLiveBattle, isMcInTraining } from './utils';
+import { getAllKnownMcs, getCatalogMc, isMcInLiveBattle, isMcInTraining } from './utils';
 
 /**
  * Compute effective core stats for an MC:
@@ -177,7 +177,7 @@ export function getNextPlayerMatch(
 }
 
 export function getMcById(state: GameState, id: ID): MC | undefined {
-  return state.mcs[id];
+  return state.mcs[id] ?? getCatalogMc(id);
 }
 
 export function getVenueById(id: ID): VenueDef | undefined {
@@ -199,11 +199,11 @@ export function getSignedMcs(state: GameState): MC[] {
 }
 
 export function getFreeAgents(state: GameState): MC[] {
-  return Object.values(state.mcs).filter((m) => m.status === 'free_agent');
+  return getAllKnownMcs(state).filter((m) => m.status === 'free_agent');
 }
 
 export function getRivals(state: GameState): MC[] {
-  return Object.values(state.mcs).filter((m) => m.status === 'rival');
+  return getAllKnownMcs(state).filter((m) => m.status === 'rival');
 }
 
 export function isMcBusy(state: GameState, mcId: ID): boolean {

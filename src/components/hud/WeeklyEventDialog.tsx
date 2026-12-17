@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, MessageSquare } from 'lucide-react';
 import { CAST_ART, uiBorderImageStyle } from '@/assets/artManifest';
 import { Button, Modal } from '@/components/ui';
-import { useGame } from '@/engine';
+import { getMcById, useGame } from '@/engine';
 import {
   formatWeeklyEventText,
   getWeeklyEventDefinition,
@@ -35,7 +35,7 @@ export function WeeklyEventDialog({ blocked }: { blocked: boolean }) {
   if (!state || (!outcome && (!event || !definition))) return null;
 
   const subjectId = outcome?.mcId ?? event?.mcId;
-  const subject = subjectId ? state.mcs[subjectId] : undefined;
+  const subject = subjectId ? getMcById(state, subjectId) : undefined;
   const title = outcome?.title ?? (event && definition ? formatWeeklyEventText(state, event, definition.title) : '');
   const speech = outcome?.message ?? (event && definition ? formatWeeklyEventText(state, event, definition.speech) : '');
 
@@ -64,7 +64,7 @@ export function WeeklyEventDialog({ blocked }: { blocked: boolean }) {
           <div className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[4.5rem_minmax(0,1fr)]">
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md border-2 border-border bg-secondary">
               {subject ? (
-                <McPortrait appearance={subject.appearance} scale={1.5} />
+                <McPortrait mcId={subject.id} appearance={subject.appearance} scale={1.5} />
               ) : (
                 <img src={CAST_ART.host} alt="" className="pixel h-full w-full object-contain" />
               )}

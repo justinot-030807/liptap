@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BEATS } from '@/data';
+import { BEATS, MC_POOL, MC_POOL_BY_ID } from '@/data';
+import { STARTER_MCS } from '@/data/starterMcs';
 import { clearAllSaves, useGame } from '@/engine';
 import { advancePlayback, chooseTactic, enterBattle, finishBattle, getBattleTimingCue, scheduleShowcase, skipRound, spendBattlePrep, startBattle, submitBattleTiming } from '@/engine/battle';
 import { generateBattleRound, getTeamChemistry, judgeBattle, simulateBattlePure } from '@/engine/battleSim';
 import { validateAndMigrateGameState } from '@/engine/persistence';
+import { signMc } from '@/engine/roster';
+import { averageStatTotal, ensureMcFromPool } from '@/engine/utils';
 import { createRng } from '@/lib/rng';
-import { HYPE_MAX, HYPE_MIN, SAVE_VERSION, type BattleSetup, type BattleTactic, type BattleTimingInput, type GameState } from '@/types/game';
+import { HYPE_MAX, HYPE_MIN, SAVE_VERSION, type BattleSetup, type BattleTactic, type BattleTimingInput, type GameState, type MCTemplate } from '@/types/game';
 
 const PLAYER = 'mc-lodi-kalabaw';
-const OPPONENT = 'mc-rival-balut';
+const STARTER_IDS = new Set(STARTER_MCS.map((mc) => mc.id));
+const PLAYER_AVG = averageStatTotal(MC_POOL_BY_ID[PLAYER]!.stats);
+const NON_STARTERS = MC_POOL.filter((mc) => !STARTER_IDS.has(mc.id) && mc.leagueStatus !== 'memoriam')
+  .sort((a, b) => Math.abs(averageStatTotal(a.stats) - PLAYER_AVG) - Math.abs(averageStatTotal(b.stats) - PLAYER_AVG));
+const OPPONENT = (NON_STARTERS.find((mc) => mc.knownTactics.includes('personals')) ?? NON_STARTERS[0]!).id;
+const OPPONENT_B = (NON_STARTERS.find((mc) => mc.id !== OPPONENT) ?? NON_STARTERS[0]!).id;
 const COURT = 'venue-barangay-court';
 
 function book(state: GameState): BattleSetup {
@@ -59,7 +67,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
 
     const setupRes = actions.scheduleShowcase(
       ['mc-lodi-kalabaw'],
-      ['mc-rival-balut'],
+      [OPPONENT],
       'venue-barangay-court',
       '1v1',
     );
@@ -131,7 +139,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     const actions = useGame.getState().actions;
     const setupRes = actions.scheduleShowcase(
       ['mc-lodi-kalabaw'],
-      ['mc-rival-tindero'],
+      [OPPONENT_B],
       'venue-barangay-court',
       '1v1',
     );
@@ -300,7 +308,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     useGame.setState({ state: { ...state!, finances: { ...state!.finances, cash: -500 } } });
     const booked = actions.scheduleShowcase(
       ['mc-lodi-kalabaw'],
-      ['mc-rival-balut'],
+      [OPPONENT],
       'venue-barangay-court',
       '1v1',
     );
@@ -316,7 +324,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
 
     const setupRes = actions.scheduleShowcase(
       ['mc-lodi-kalabaw', 'mc-tito-barbs'],
-      ['mc-rival-balut', 'mc-rival-tindero'],
+      [OPPONENT, OPPONENT_B],
       'venue-barangay-court',
       '2v2',
     );
@@ -354,7 +362,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     const actions = useGame.getState().actions;
     expect(actions.signMc('mc-tito-barbs').ok).toBe(true);
     const state = structuredClone(useGame.getState().state!);
-    const setup = scheduleShowcase(state, [PLAYER, 'mc-tito-barbs'], [OPPONENT, 'mc-rival-tindero'], COURT, '2v2');
+    const setup = scheduleShowcase(state, [PLAYER, 'mc-tito-barbs'], [OPPONENT, OPPONENT_B], COURT, '2v2');
     if (!setup.ok) throw new Error(setup.message);
     const result = playBattle(state, setup.value, 'skip-round', 'relay_scheme');
     const { replay, ...oldResult } = result;
@@ -378,7 +386,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     useGame.setState((prev) => {
       if (!prev.state) return prev;
       const next = structuredClone(prev.state);
-      next.mcs['mc-rival-balut']!.hidden.chokeRisk = 90;
+      ensureMcFromPool(next, OPPONENT)!.hidden.chokeRisk = 90;
       next.mcs['mc-lodi-kalabaw']!.hidden.chokeRisk = 0;
       next.mcs['mc-lodi-kalabaw']!.traits = ['ice_veins'];
       return { state: next };
@@ -386,7 +394,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
 
     const setupRes = actions.scheduleShowcase(
       ['mc-lodi-kalabaw'],
-      ['mc-rival-balut'],
+      [OPPONENT],
       'venue-barangay-court',
       '1v1',
     );
@@ -420,15 +428,16 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
       const next = structuredClone(prev.state);
       next.mcs['mc-lodi-kalabaw']!.hidden.chokeRisk = 0;
       next.mcs['mc-lodi-kalabaw']!.traits = ['ice_veins'];
-      next.mcs['mc-rival-balut']!.hidden.chokeRisk = 0;
-      next.mcs['mc-rival-balut']!.traits = ['ice_veins'];
+      const opp = ensureMcFromPool(next, OPPONENT)!;
+      opp.hidden.chokeRisk = 0;
+      opp.traits = ['ice_veins'];
       return { state: next };
     });
 
     const state = useGame.getState().state!;
     const setupRes = actions.scheduleShowcase(
       ['mc-lodi-kalabaw'],
-      ['mc-rival-balut'],
+      [OPPONENT],
       'venue-barangay-court',
       '1v1',
     );
@@ -443,7 +452,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
       roundNumber: 1,
       beat,
       tactics: { A: 'wordplay_scheme', B: 'speed_flow' },
-      staminaMap: { 'mc-lodi-kalabaw': 100, 'mc-rival-balut': 100 },
+      staminaMap: { [PLAYER]: 100, [OPPONENT]: 100 },
       currentCrowdHype: 0,
       startSeq: 0,
       usedBarIds: new Set(),
@@ -456,7 +465,7 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
       roundNumber: 1,
       beat,
       tactics: { A: 'wordplay_scheme', B: 'personals' },
-      staminaMap: { 'mc-lodi-kalabaw': 100, 'mc-rival-balut': 100 },
+      staminaMap: { [PLAYER]: 100, [OPPONENT]: 100 },
       currentCrowdHype: 0,
       startSeq: 0,
       usedBarIds: new Set(),
@@ -466,5 +475,59 @@ describe('3-round FlipTop battle engine (1v1 & 2v2)', () => {
     expect(winningMatchup.round.performances.A.score).toBeGreaterThan(
       losingMatchup.round.performances.A.score,
     );
+  });
+
+  it('materializes only battle participants into state.mcs and rejects In Memoriam emcees', () => {
+    const state = structuredClone(useGame.getState().state!);
+    expect(Object.keys(state.mcs)).toHaveLength(STARTER_MCS.length);
+    expect(state.mcs[OPPONENT]).toBeUndefined();
+
+    const booked = scheduleShowcase(state, [PLAYER], [OPPONENT], COURT, '1v1');
+    expect(booked.ok).toBe(true);
+    if (!booked.ok) return;
+    expect(state.mcs[OPPONENT]).toBeUndefined();
+
+    expect(startBattle(state, booked.value).ok).toBe(true);
+    expect(state.mcs[OPPONENT]).toBeDefined();
+    expect(Object.keys(state.mcs)).toHaveLength(STARTER_MCS.length + 1);
+
+    // Rival signing succeeds once affordable without leaking on failed attempt.
+    const rivalTpl = NON_STARTERS.find((mc) => mc.startsAs === 'rival' && mc.id !== OPPONENT);
+    if (rivalTpl) {
+      const signState = structuredClone(useGame.getState().state!);
+      signState.finances.cash = 0;
+      expect(signMc(signState, rivalTpl.id)).toMatchObject({ ok: false, code: 'insufficient_funds' });
+      expect(signState.mcs[rivalTpl.id]).toBeUndefined();
+      signState.finances.cash = rivalTpl.signingFee;
+      expect(signMc(signState, rivalTpl.id)).toEqual({ ok: true, value: rivalTpl.id });
+      expect(signState.mcs[rivalTpl.id]?.status).toBe('signed');
+    }
+
+    // In Memoriam emcees (both directory-only FlipTop profiles and pool templates) cannot be spawned, scheduled, started, or signed.
+    const memId = 'mc-test-memoriam-guard';
+    const memTpl: MCTemplate = { ...STARTER_MCS[0]!, id: memId, leagueStatus: 'memoriam' };
+    MC_POOL_BY_ID[memId] = memTpl;
+    try {
+      const clean = structuredClone(useGame.getState().state!);
+      clean.finances.cash = 1_000_000;
+      const expectedMsg = 'In Memoriam emcees are honored in the directory only.';
+      for (const id of ['mc-ft-liljohn', 'mc-ft-romano', 'mc-ft-bender', memId] as const) {
+        if (id !== memId) expect(MC_POOL_BY_ID[id]).toBeUndefined();
+        expect(ensureMcFromPool(clean, id)).toBeUndefined();
+        expect(signMc(clean, id)).toMatchObject({ ok: false, message: expectedMsg });
+        expect(scheduleShowcase(clean, [PLAYER], [id], COURT, '1v1')).toMatchObject({
+          ok: false,
+          message: expectedMsg,
+        });
+        const memSetup: BattleSetup = {
+          ...booked.value,
+          sides: { ...booked.value.sides, B: { side: 'B', mcIds: [id], displayName: id, isPlayer: false } },
+        };
+        expect(startBattle(clean, memSetup)).toMatchObject({ ok: false, message: expectedMsg });
+        expect(clean.mcs[id]).toBeUndefined();
+      }
+    } finally {
+      delete MC_POOL_BY_ID[memId];
+    }
   });
 });

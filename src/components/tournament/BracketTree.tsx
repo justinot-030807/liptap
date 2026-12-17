@@ -1,5 +1,6 @@
 import { MapPin } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, VENUES_BY_ID } from '@/data';
+import { getCatalogMc } from '@/engine';
 import { cn } from '@/lib/utils';
 import { McPortrait, McSprite, PixelIcon, TrophySprite } from '@/sprites';
 import { useText } from '@/i18n';
@@ -71,19 +72,21 @@ function MatchNodeCard({
           <span className="w-5 shrink-0 font-game text-[10px] font-bold tabular-nums text-[#5a452e]">
             {entrant ? `#${entrant.seed}` : '—'}
           </span>
-          {entrant?.mcIds.map(
-            (id) =>
-              mcs[id] && (
+          {entrant?.mcIds.map((id) => {
+            const mc = mcs[id] ?? getCatalogMc(id);
+            return (
+              mc && (
                 <McPortrait
                   key={id}
                   mcId={id}
-                  appearance={mcs[id]!.appearance}
+                  appearance={mc.appearance}
                   anim={isWinner ? 'hype' : 'idle'}
                   size={24}
                   className="shrink-0"
                 />
-              ),
-          )}
+              )
+            );
+          })}
           <span className="truncate font-game">
             {entrant ? entrant.displayName : isByeSlot ? 'BYE' : 'TBD'}
           </span>
@@ -205,7 +208,9 @@ export function BracketTree({
     ? entrantMap.get(instance.championId)
     : undefined;
   const championMcs = championEntrant
-    ? championEntrant.mcIds.map((id) => mcs[id]).filter((mc): mc is MC => Boolean(mc))
+    ? championEntrant.mcIds
+        .map((id) => mcs[id] ?? getCatalogMc(id))
+        .filter((mc): mc is MC => Boolean(mc))
     : [];
 
   if (!instance.matches.length) return <ListFeedback kind="empty">{t('emptyBracket')}</ListFeedback>;

@@ -1,13 +1,24 @@
 import { VENUE_ART } from '@/assets/artManifest';
-import { lazy, useMemo, useState } from 'react';
+import { lazy, useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Lock,
   MapPin,
+  Search,
+  X,
 } from 'lucide-react';
-import { BRACKET_ROUND_LABELS, TOURNAMENTS_BY_ID, VENUES, VENUES_BY_ID } from '@/data';
 import {
+  BRACKET_ROUND_LABELS,
+  MC_POOL_BY_ID,
+  TOURNAMENTS_BY_ID,
+  VENUES,
+  VENUES_BY_ID,
+  getFlipTopProfile,
+} from '@/data';
+import {
+  getAllKnownMcs,
+  getCatalogMc,
   getEffectiveStats,
   getMcById,
   getMcOverall,
@@ -17,7 +28,7 @@ import {
 } from '@/engine';
 import { audioEngine } from '@/audio';
 import { cn, formatPeso } from '@/lib/utils';
-import { McSprite, PixelIcon, VenueBackdrop } from '@/sprites';
+import { McPortrait, McSprite, PixelIcon, VenueBackdrop } from '@/sprites';
 import { Button } from '@/components/ui';
 import {
   CORE_STAT_KEYS,
@@ -26,6 +37,8 @@ import {
   type BattleResult,
   type BracketMatch,
   type CoreStatKey,
+  type FlipTopDivision,
+  type FlipTopProfile,
   type ID,
   type MC,
   type TournamentInstance,
@@ -57,6 +70,83 @@ const ARCHETYPE_LABELS: Record<Archetype, string> = {
   technical: 'Technical',
 };
 
+type OpponentFilter = 'all' | 'active' | 'inactive' | 'uprising' | '3gs' | 'batch1' | 'champs';
+
+const OPPONENT_FILTERS: readonly { id: OpponentFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'Active' },
+  { id: 'inactive', label: 'Inactive' },
+  { id: 'uprising', label: 'Uprising' },
+  { id: '3gs', label: '3GS' },
+  { id: 'batch1', label: 'Batch 1' },
+  { id: 'champs', label: 'Champs' },
+];
+
+const OPPONENT_DIVISIONS: readonly FlipTopDivision[] = [
+  'Metro Manila',
+  'Central Luzon',
+  'Calabarzon',
+  'Visayas',
+  'Mindanao',
+  'International',
+  'Unlisted',
+];
+
+const OPPONENT_PAGE_SIZE = 6;
+
+interface OpponentEntry {
+  mc: MC;
+  profile: FlipTopProfile | undefined;
+  ovr: number;
+  isActive: boolean;
+  isOfficial: boolean;
+  isChamp: boolean;
+  isUprising: boolean;
+  is3gs: boolean;
+  searchText: string;
+  order: number;
+}
+
+function compareByLevelFit(a: OpponentEntry, b: OpponentEntry, targetLevel: number): number {
+  const aDist = Math.abs(a.mc.level - targetLevel);
+  const bDist = Math.abs(b.mc.level - targetLevel);
+  if (aDist !== bDist) return aDist - bDist;
+  if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+  if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
+  return a.order - b.order;
+}
+
+function formatRecord1v1(mc: MC, profile?: FlipTopProfile): string {
+  const wins = mc.record.wins;
+  const losses = mc.record.losses;
+  const draws = mc.record.draws ?? 0;
+  const promo = profile?.record1v1.promo ?? 0;
+  if (wins === 0 && losses === 0 && draws === 0 && promo > 0) {
+    return `${promo} promo`;
+  }
+  return draws > 0 ? `${wins}-${losses}-${draws}` : `${wins}-${losses}`;
+}
+
+function getOpponentBadges(entry: OpponentEntry): { label: string; cls: string }[] {
+  const { profile, isChamp, isUprising } = entry;
+  const badges: { label: string; cls: string }[] = [];
+  if (profile?.isFounderHost) {
+    badges.push({ label: 'Founder', cls: 'border-[#824505] bg-[#ffbe2e] text-[#2a1d15]' });
+  }
+  if (isChamp) {
+    badges.push({ label: 'Champ', cls: 'border-[#824505] bg-[#fff3d1] text-[#824505]' });
+  }
+  if (profile?.leagueStatus === 'retired') {
+    badges.push({ label: 'Retired', cls: 'border-[#14628f] bg-[#e3f4fc] text-[#14628f]' });
+  } else if (profile?.leagueStatus === 'inactive') {
+    badges.push({ label: 'Inactive', cls: 'border-[#715235] bg-[#ede1c2] text-[#4a3928]' });
+  }
+  if (isUprising) {
+    badges.push({ label: 'Uprising', cls: 'border-[#2a1d15] bg-[#2a1d15] text-[#ffd666]' });
+  }
+  return badges.slice(0, 3);
+}
+
 function getDifficultyBadge(playerOvr: number, oppOvr: number) {
   const diff = oppOvr - playerOvr;
   if (diff >= 15) return { label: 'Boss', cls: 'border-[#2a1d15] bg-[#a8292b] text-[#fffdf5]' };
@@ -84,25 +174,33 @@ export function BattleHub({
   const [selectedVenueId, setSelectedVenueId] = useState<ID>(
     VENUES[0]?.id ?? 'venue-barangay-court',
   );
-  const [oppFilter, setOppFilter] = useState<'all' | 'rival' | 'free_agent'>('all');
-  const [opponentLimit, setOpponentLimit] = useState(4);
+  const [oppFilter, setOppFilter] = useState<OpponentFilter>('all');
+  const [divisionFilter, setDivisionFilter] = useState<'all' | FlipTopDivision>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
+  const [opponentLimit, setOpponentLimit] = useState(OPPONENT_PAGE_SIZE);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inspectResult, setInspectResult] = useState<BattleResult | null>(null);
   const [replayId, setReplayId] = useState<ID | null>(null);
   const [justFinishedResult, setJustFinishedResult] =
     useState<BattleResult | null>(null);
 
+  const mcs = state?.mcs;
+  const rosterOrder = state?.rosterOrder;
+  const trainingActive = state?.training.active;
+
+  const rosterSet = useMemo(() => new Set<ID>(rosterOrder ?? []), [rosterOrder]);
+
   const rosterMcs = useMemo(() => {
-    if (!state) return [];
-    return state.rosterOrder
-      .map((id) => getMcById(state, id))
+    if (!mcs || !rosterOrder) return [];
+    return rosterOrder
+      .map((id) => mcs[id] ?? getCatalogMc(id))
       .filter((mc): mc is MC => Boolean(mc));
-  }, [state]);
+  }, [mcs, rosterOrder]);
 
   const trainingMcIds = useMemo(() => {
-    if (!state) return new Set<ID>();
-    return new Set(state.training.active.map((s) => s.mcId));
-  }, [state]);
+    return new Set<ID>((trainingActive ?? []).map((s) => s.mcId));
+  }, [trainingActive]);
 
   const healthyRosterMcs = useMemo(
     () =>
@@ -112,13 +210,126 @@ export function BattleHub({
     [rosterMcs, trainingMcIds],
   );
 
-  const opponents = useMemo(() => {
-    if (!state) return [];
-    return Object.values(state.mcs)
-      .filter((m) => m.status === 'rival' || m.status === 'free_agent')
-      .sort((a, b) => getMcOverall(a, state) - getMcOverall(b, state));
-  }, [state]);
-  const visibleOpponents = opponents.filter((m) => oppFilter === 'all' || m.status === oppFilter);
+  const requiredCount = format === '2v2' ? 2 : 1;
+
+  const resolvedSideA = useMemo(
+    () =>
+      selectedSideA?.filter((id) => healthyRosterMcs.some((mc) => mc.id === id))
+      ?? healthyRosterMcs.slice(0, requiredCount).map((mc) => mc.id),
+    [selectedSideA, healthyRosterMcs, requiredCount],
+  );
+
+  const sideAMcs = useMemo(() => {
+    if (!mcs) return [];
+    return resolvedSideA
+      .map((id) => mcs[id] ?? getCatalogMc(id))
+      .filter((m): m is MC => Boolean(m));
+  }, [mcs, resolvedSideA]);
+
+  const targetLevel =
+    sideAMcs.length > 0
+      ? sideAMcs.reduce((sum, mc) => sum + mc.level, 0) / sideAMcs.length
+      : (rosterMcs[0]?.level ?? 1);
+
+  const opponentCatalog = useMemo<OpponentEntry[]>(() => {
+    if (!mcs) return [];
+    const known = getAllKnownMcs({ mcs });
+    const entries: OpponentEntry[] = [];
+    for (let i = 0; i < known.length; i += 1) {
+      const mc = known[i]!;
+      if (rosterSet.has(mc.id) || mc.status === 'signed' || mc.status === 'retired') {
+        continue;
+      }
+      const profile = getFlipTopProfile(mc.id);
+      if (
+        profile?.leagueStatus === 'memoriam' ||
+        MC_POOL_BY_ID[mc.id]?.leagueStatus === 'memoriam'
+      ) {
+        continue;
+      }
+      const isActive = !profile || profile.leagueStatus === 'active';
+      const isOfficial = Boolean(
+        profile && (profile.sources.includes('fliptop') || profile.officialUrl || profile.isFounderHost),
+      );
+      const isChamp = Boolean(
+        mc.record.championships > 0 ||
+        profile?.titles.some((title) => !/finalist/i.test(title)),
+      );
+      const isUprising = Boolean(
+        profile?.isUprising || profile?.crews.some((crew) => crew.toLowerCase() === 'uprising'),
+      );
+      const is3gs = Boolean(
+        profile?.crews.some((crew) => crew.toLowerCase() === '3gs'),
+      );
+      entries.push({
+        mc,
+        profile,
+        ovr: getMcOverall(mc),
+        isActive,
+        isOfficial,
+        isChamp,
+        isUprising,
+        is3gs,
+        searchText: [
+          mc.stageName,
+          mc.name,
+          profile?.hometown ?? mc.hometown,
+          profile?.division ?? '',
+          profile?.reppinRaw ?? '',
+          ...(profile?.crews ?? []),
+          ...(profile?.titles ?? []),
+        ]
+          .join(' ')
+          .toLowerCase(),
+        order: i,
+      });
+    }
+    return entries;
+  }, [mcs, rosterSet]);
+
+  const opponentIdSet = useMemo(
+    () => new Set<ID>(opponentCatalog.map((entry) => entry.mc.id)),
+    [opponentCatalog],
+  );
+
+  const levelSortedOpponents = useMemo(
+    () => [...opponentCatalog].sort((a, b) => compareByLevelFit(a, b, targetLevel)),
+    [opponentCatalog, targetLevel],
+  );
+
+  const visibleOpponents = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    const tokens = query ? query.split(/\s+/) : [];
+    const filtered = levelSortedOpponents.filter((entry) => {
+      if (oppFilter === 'active' && !entry.isActive) return false;
+      if (oppFilter === 'inactive' && entry.isActive) return false;
+      if (oppFilter === 'uprising' && !entry.isUprising) return false;
+      if (oppFilter === '3gs' && !entry.is3gs) return false;
+      if (oppFilter === 'batch1' && !entry.profile?.isBatch1) return false;
+      if (oppFilter === 'champs' && !entry.isChamp) return false;
+      if (divisionFilter !== 'all') {
+        const division = entry.profile?.division ?? 'Unlisted';
+        if (division !== divisionFilter) return false;
+      }
+      if (tokens.length > 0 && !tokens.every((token) => entry.searchText.includes(token))) {
+        return false;
+      }
+      return true;
+    });
+
+    if (!query) return filtered;
+
+    return filtered.sort((a, b) => {
+      const aName = a.mc.stageName.toLowerCase();
+      const bName = b.mc.stageName.toLowerCase();
+      const aRank = aName === query ? 0 : aName.startsWith(query) ? 1 : 2;
+      const bRank = bName === query ? 0 : bName.startsWith(query) ? 1 : 2;
+      if (aRank !== bRank) return aRank - bRank;
+      if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
+      if (a.mc.hidden.clout !== b.mc.hidden.clout) return b.mc.hidden.clout - a.mc.hidden.clout;
+      return a.order - b.order;
+    });
+  }, [levelSortedOpponents, oppFilter, divisionFilter, deferredSearch]);
 
   const readyTournamentMatches = useMemo(() => {
     if (!state) return [];
@@ -181,21 +392,16 @@ export function BattleHub({
     );
   }
 
-  const requiredCount = format === '2v2' ? 2 : 1;
-
-  const resolvedSideA =
-    selectedSideA?.filter((id) => healthyRosterMcs.some((mc) => mc.id === id))
-    ?? healthyRosterMcs.slice(0, requiredCount).map((mc) => mc.id);
   const resolvedSideB =
-    selectedSideB?.filter((id) => opponents.some((mc) => mc.id === id))
-    ?? opponents.slice(0, requiredCount).map((mc) => mc.id);
+    selectedSideB?.filter((id) => opponentIdSet.has(id))
+    ?? levelSortedOpponents.slice(0, requiredCount).map((entry) => entry.mc.id);
 
-  const sideAMcs = resolvedSideA
-    .map((id) => getMcById(state, id))
-    .filter((m): m is MC => Boolean(m));
   const sideBMcs = resolvedSideB
     .map((id) => getMcById(state, id))
     .filter((m): m is MC => Boolean(m));
+
+  const hasOpponentFilters =
+    oppFilter !== 'all' || divisionFilter !== 'all' || searchQuery.trim().length > 0;
 
   const avgAOvr =
     sideAMcs.length > 0
@@ -608,39 +814,113 @@ export function BattleHub({
                 <span className="side-shape" data-side="B" aria-hidden="true" />
                 {t('sideB')} ({resolvedSideB.length}/{requiredCount})
               </h3>
-              <div className="inline-flex rounded border-2 border-[#2a1d15] bg-[#e9cf92] p-0.5 text-[11px]">
-                {(['all', 'rival', 'free_agent'] as const).map((tab) => (
+              <span className="text-xs font-semibold tabular-nums text-[#5a452e]">
+                {hasOpponentFilters
+                  ? `${visibleOpponents.length} of ${opponentCatalog.length}`
+                  : `${opponentCatalog.length} available`}
+              </span>
+            </div>
+
+            {/* Search & Division Filter */}
+            <div className="flex flex-col gap-1.5 sm:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5a452e]"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setOpponentLimit(OPPONENT_PAGE_SIZE);
+                  }}
+                  placeholder="Search emcee, hometown, crew…"
+                  aria-label="Search opponents"
+                  className="min-h-11 w-full rounded border-2 border-[#2a1d15] bg-[#fffdf5] py-1.5 pl-8 pr-11 font-game text-[#2a1d15] placeholder:text-[#695338] focus-visible:outline-2 sm:text-xs md:min-h-9 md:pr-8 [&::-webkit-search-cancel-button]:hidden"
+                />
+                {searchQuery && (
                   <button
-                    key={tab}
                     type="button"
-                    aria-pressed={oppFilter === tab}
+                    aria-label="Clear opponent search"
                     onClick={() => {
-                      setOppFilter(tab);
-                      setOpponentLimit(4);
+                      setSearchQuery('');
+                      setOpponentLimit(OPPONENT_PAGE_SIZE);
                     }}
-                    className={cn(
-                      'min-h-11 rounded-xs px-2 font-game text-xs font-bold capitalize md:min-h-8',
-                      oppFilter === tab
-                        ? 'border border-[#2a1d15] bg-[#fffdf5] text-[#2a1d15]'
-                        : 'text-[#3f2d1f] hover:bg-[#fffdf5]/60',
-                    )}
+                    className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-xs text-[#5a452e] hover:bg-[#f6efd9] hover:text-[#2a1d15] md:w-8"
                   >
-                    {tab === 'free_agent' ? 'Free Agents' : tab === 'rival' ? 'Rivals' : 'All'}
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
-                ))}
+                )}
               </div>
+              <select
+                value={divisionFilter}
+                onChange={(event) => {
+                  setDivisionFilter(event.target.value as 'all' | FlipTopDivision);
+                  setOpponentLimit(OPPONENT_PAGE_SIZE);
+                }}
+                aria-label="Filter opponents by division"
+                className="min-h-11 shrink-0 rounded border-2 border-[#2a1d15] bg-[#fffdf5] px-2.5 py-1.5 font-game font-semibold text-[#2a1d15] focus-visible:outline-2 sm:w-40 sm:text-xs md:min-h-9"
+              >
+                <option value="all">All Divisions</option>
+                {OPPONENT_DIVISIONS.map((division) => (
+                  <option key={division} value={division}>
+                    {division}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Quick Filter Pills */}
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter opponents">
+              {OPPONENT_FILTERS.map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={oppFilter === pill.id}
+                  onClick={() => {
+                    setOppFilter(pill.id);
+                    setOpponentLimit(OPPONENT_PAGE_SIZE);
+                  }}
+                  className={cn(
+                    'min-h-11 rounded-xs border-2 px-2 py-1 font-game text-xs font-bold whitespace-nowrap transition-colors md:min-h-8',
+                    oppFilter === pill.id
+                      ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_1px_0_#ffe499,0_1px_0_#2a1d15]'
+                      : 'border-[#715235] bg-[#f6efd9] text-[#3f2d1f] hover:bg-[#fffdf5]',
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
             </div>
 
             {visibleOpponents.length === 0 ? (
-              <div className="rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-4 text-xs text-[#5a452e]">
-                No opponents match this filter.
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-4 text-xs text-[#5a452e]">
+                <span>No opponents match this filter.</span>
+                {hasOpponentFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOppFilter('all');
+                      setDivisionFilter('all');
+                      setSearchQuery('');
+                      setOpponentLimit(OPPONENT_PAGE_SIZE);
+                    }}
+                    className="min-h-11 rounded border-2 border-[#2a1d15] bg-[#fffdf5] px-2.5 py-1 font-game text-xs font-bold text-[#2a1d15] hover:bg-[#ffbe2e] md:min-h-8"
+                  >
+                    Reset filters
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {visibleOpponents.slice(0, opponentLimit).map((mc) => {
+                {visibleOpponents.slice(0, opponentLimit).map((entry) => {
+                  const { mc, profile, ovr } = entry;
                   const selected = resolvedSideB.includes(mc.id);
-                  const ovr = getMcOverall(mc, state);
                   const diff = getDifficultyBadge(avgAOvr, ovr);
+                  const badges = getOpponentBadges(entry);
+                  const hometown = profile?.hometown || mc.hometown;
+                  const recordLabel = formatRecord1v1(mc, profile);
                   return (
                     <button
                       key={mc.id}
@@ -654,14 +934,13 @@ export function BattleHub({
                           : 'bg-[#f6efd9] hover:bg-[#fff3d1]',
                       )}
                     >
-                      <div className="shrink-0 rounded-xs border border-[#2a1d15] bg-[#fffdf5] p-0.5">
-                        <McSprite
-                          appearance={mc.appearance}
-                          anim={selected ? 'hype' : 'idle'}
-                          facing="left"
-                          scale={2}
-                        />
-                      </div>
+                      <McPortrait
+                        mcId={mc.id}
+                        appearance={mc.appearance}
+                        facing="left"
+                        size={48}
+                        className="shrink-0"
+                      />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <span className="truncate font-game text-sm font-bold text-[#2a1d15]">
@@ -676,16 +955,36 @@ export function BattleHub({
                             {diff.label}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1 text-[11px] tabular-nums text-[#5a452e]">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] tabular-nums text-[#5a452e]">
                           <span className="rounded-xs border border-[#2a1d15] bg-[#fffdf5] px-1.5 py-0.5 font-bold text-[#2a1d15]">
                             OVR {ovr}
                           </span>
-                          <span>{ARCHETYPE_LABELS[mc.archetype]}</span>
+                          <span className="font-semibold text-[#2a1d15]">{recordLabel}</span>
+                          {profile?.yearJoined != null && (
+                            <span>{profile.yearJoined}</span>
+                          )}
                         </div>
-                        <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5a452e]">
-                          <span className="truncate">{mc.hometown}</span>
-                          <span className="font-bold text-[#85450b]">{mc.hidden.clout} Clout</span>
+                        <div className="flex items-center justify-between gap-1 text-[11px] text-[#5a452e]">
+                          <span className="truncate">{hometown}</span>
+                          <span className="shrink-0 font-semibold text-[#3f2d1f]">
+                            {ARCHETYPE_LABELS[mc.archetype]}
+                          </span>
                         </div>
+                        {badges.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {badges.map((badge) => (
+                              <span
+                                key={badge.label}
+                                className={cn(
+                                  'rounded-xs border px-1 py-px font-game text-[9px] font-bold leading-none',
+                                  badge.cls,
+                                )}
+                              >
+                                {badge.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
@@ -693,10 +992,10 @@ export function BattleHub({
                 {visibleOpponents.length > opponentLimit && (
                   <Button
                     variant="outline"
-                    className="min-h-11 border-2 border-[#2a1d15] bg-[#fffdf5] font-bold text-[#2a1d15] sm:col-span-2"
-                    onClick={() => setOpponentLimit((limit) => limit + 4)}
+                    className="min-h-11 border-2 border-[#2a1d15] bg-[#fffdf5] font-bold tabular-nums text-[#2a1d15] sm:col-span-2"
+                    onClick={() => setOpponentLimit((limit) => limit + OPPONENT_PAGE_SIZE)}
                   >
-                    Show more opponents
+                    Show more opponents (+{Math.min(OPPONENT_PAGE_SIZE, visibleOpponents.length - opponentLimit)})
                   </Button>
                 )}
               </div>

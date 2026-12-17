@@ -29,7 +29,7 @@ export type Peso = number;
 /** ISO-8601 timestamp string (real-world clock, used for save metadata). */
 export type ISODateString = string;
 
-export const SAVE_VERSION = 4 as const;
+export const SAVE_VERSION = 5 as const;
 export const STAT_CAP = 100 as const;
 export const STAT_MIN = 1 as const;
 export const TICKS_PER_WEEK = 24 as const;
@@ -98,27 +98,30 @@ export interface CalendarEvent {
 /* MC / Battler                                                               */
 /* ========================================================================== */
 
-export type Hometown =
-  | 'Tondo'
-  | 'Caloocan'
-  | 'Quezon City'
-  | 'Marikina'
-  | 'Pasig'
-  | 'Makati'
-  | 'Cavite'
-  | 'Laguna'
-  | 'Batangas'
-  | 'Bulacan'
-  | 'Pampanga'
-  | 'Baguio'
-  | 'Ilocos'
-  | 'Bicol'
-  | 'Iloilo'
-  | 'Bacolod'
-  | 'Cebu'
-  | 'Cagayan de Oro'
-  | 'Davao'
-  | 'Zamboanga';
+export const KNOWN_HOMETOWNS = [
+  'Tondo',
+  'Caloocan',
+  'Quezon City',
+  'Marikina',
+  'Pasig',
+  'Makati',
+  'Cavite',
+  'Laguna',
+  'Batangas',
+  'Bulacan',
+  'Pampanga',
+  'Baguio',
+  'Ilocos',
+  'Bicol',
+  'Iloilo',
+  'Bacolod',
+  'Cebu',
+  'Cagayan de Oro',
+  'Davao',
+  'Zamboanga',
+] as const;
+
+export type Hometown = string;
 
 export const ARCHETYPES = [
   'lyricist',
@@ -168,6 +171,7 @@ export type HiddenDelta = Partial<HiddenStats>;
 export interface CareerRecord {
   wins: number;
   losses: number;
+  draws?: number;
   /** 3-0 unanimous wins ("Bodybag!"). */
   koWins: number;
   championships: number;
@@ -192,6 +196,49 @@ export interface Rivalry {
 }
 
 export type MCStatus = 'signed' | 'free_agent' | 'rival' | 'retired';
+
+export type FlipTopDivision =
+  | 'Metro Manila'
+  | 'Central Luzon'
+  | 'Calabarzon'
+  | 'Visayas'
+  | 'Mindanao'
+  | 'International'
+  | 'Unlisted';
+
+export type FlipTopLeagueStatus = 'active' | 'inactive' | 'retired' | 'memoriam';
+
+export interface FlipTopRecordSplit {
+  wins: number;
+  losses: number;
+  draws?: number;
+  promo?: number;
+}
+
+export interface FlipTopProfile {
+  id: string;
+  stageName: string;
+  slug?: string;
+  officialUrl?: string;
+  division: FlipTopDivision;
+  hometown: string;
+  crews: string[];
+  reppinRaw?: string;
+  yearJoined: number | null;
+  latestYear: number | null;
+  leagueStatus: FlipTopLeagueStatus;
+  memoriamNote?: string;
+  statusNote?: string;
+  isBatch1: boolean;
+  isUprising: boolean;
+  isFounderHost?: boolean;
+  record1v1: FlipTopRecordSplit;
+  record2v2?: { wins: number; losses: number };
+  titles: string[];
+  bioShort?: string;
+  sources: ('fliptop' | 'prs' | 'matchbox' | 'uprising')[];
+  isOriginalStarter?: boolean;
+}
 
 /* ---------- Appearance (procedural pixel layers; consumed by src/sprites) -- */
 
@@ -391,6 +438,13 @@ export type MCTemplate = Omit<
   signingFee: Peso;
   /** Initial availability. */
   startsAs: 'free_agent' | 'rival';
+  /** Optional historical career record seeded on instantiation. */
+  initialRecord?: Partial<CareerRecord>;
+  leagueStatus?: FlipTopLeagueStatus;
+  division?: FlipTopDivision;
+  crews?: string[];
+  yearJoined?: number | null;
+  isFounderHost?: boolean;
 };
 
 /* ========================================================================== */

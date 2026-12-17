@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllSaves, useGame } from '@/engine';
+import { ISABUHAY_ID } from '@/data/balance';
 import { SAVE_VERSION } from '@/types/game';
 import { cancelAutosave, flushAutosave } from '@/engine/autosave';
 import { AUTOSAVE_ROTATIONS_KEY, slotKey } from '@/engine/saveKeys';
+import { validateAndMigrateGameState } from '@/engine/persistence';
 
 describe('save, load, delete, export & import persistence', () => {
   beforeEach(() => {
@@ -176,6 +178,10 @@ describe('save, load, delete, export & import persistence', () => {
       seed: 21,
     });
     const saved = () => JSON.parse(storage.get(slotKey('auto'))!);
+    // Unlock fast-forward (T5) so 2x/3x speed changes persist and coalesce.
+    useGame.setState((prev) => ({
+      state: prev.state ? { ...prev.state, studio: { ...prev.state.studio, tier: 5 } } : null,
+    }));
     actions.setSpeed(2);
     actions.setSpeed(3);
     actions.tick(3);
@@ -190,5 +196,138 @@ describe('save, load, delete, export & import persistence', () => {
     expect(actions.load('auto').ok).toBe(true);
     vi.advanceTimersByTime(5_000);
     expect(saved().state.clock.speed).toBe(3);
+  });
+
+  it('clamps locked fast-forward speed on load/import and preserves it once unlocked', () => {
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Clamp Records',
+      starterMcId: 'mc-kid-bagyo',
+      difficulty: 'standard',
+      seed: 33,
+    });
+
+    const lockedExport = actions.exportSave();
+    lockedExport.state.clock.speed = 3;
+    lockedExport.state.clock.paused = true;
+    expect(actions.importSave(lockedExport).ok).toBe(true);
+    expect(useGame.getState().state!.clock).toMatchObject({ speed: 1, paused: true });
+
+    const lockedUnpaused = actions.exportSave();
+    lockedUnpaused.state.clock.speed = 2;
+    lockedUnpaused.state.clock.paused = false;
+    expect(actions.importSave(lockedUnpaused).ok).toBe(true);
+    expect(useGame.getState().state!.clock).toMatchObject({ speed: 1, paused: false });
+
+    const unlockedTier5 = actions.exportSave();
+    unlockedTier5.state.studio.tier = 5;
+    unlockedTier5.state.clock.speed = 3;
+    expect(actions.importSave(unlockedTier5).ok).toBe(true);
+    expect(useGame.getState().state!.clock.speed).toBe(3);
+
+    const unlockedTrophy = actions.exportSave();
+    unlockedTrophy.state.studio.tier = 1;
+    unlockedTrophy.state.clock.speed = 3;
+    unlockedTrophy.state.tournaments.trophies.push({
+      id: 'tr-isa',
+      tournamentDefId: ISABUHAY_ID,
+      tournamentInstanceId: 'ti-isa',
+      name: 'Isabuhay Championship Belt',
+      year: 1,
+      mcIds: ['mc-kid-bagyo'],
+      awardedOn: { year: 1, month: 11, week: 4 },
+    });
+    expect(actions.importSave(unlockedTrophy).ok).toBe(true);
+    expect(useGame.getState().state!.clock.speed).toBe(3);
+
+    const unlockedNgPlus = actions.exportSave();
+    unlockedNgPlus.state.studio.tier = 1;
+    unlockedNgPlus.state.tournaments.trophies = [];
+    unlockedNgPlus.state.career.generation = 1;
+    unlockedNgPlus.state.clock.speed = 2;
+    expect(actions.importSave(unlockedNgPlus).ok).toBe(true);
+    expect(useGame.getState().state!.clock.speed).toBe(2);
+  });
+
+  it('migrates v4 saves to v5 by pruning unreferenced removed fictional MCs and clamping speed', () => {
+    const { actions } = useGame.getState();
+    actions.newGame({
+      managerName: 'Boss',
+      labelName: 'Migrate Records',
+      starterMcId: 'mc-kid-bagyo',
+      difficulty: 'standard',
+      seed: 44,
+    });
+    const base = actions.exportSave().state;
+    const starter = base.mcs['mc-kid-bagyo']!;
+    const templateMc = (id: string) => ({
+      ...structuredClone(starter),
+      id,
+      status: 'rival' as const,
+      contract: null,
+      rivalries: {},
+      xp: 0,
+      equippedGear: {},
+      record: { wins: 0, losses: 0, koWins: 0, championships: 0, battlesPlayed: 0, totalViews: 0, bestStreak: 0, currentStreak: 0 },
+    });
+
+    const v4 = structuredClone(base) as unknown as Record<string, unknown> & typeof base;
+    (v4 as { version: number }).version = 4;
+    v4.clock.speed = 3;
+    v4.mcs['mc-kid-bagyo']!.hometown = 'Davao del Sur';
+    v4.mcs['mc-kid-bagyo']!.record.draws = 1;
+    v4.mcs['mc-legacy-untouched'] = templateMc('mc-legacy-untouched');
+    v4.mcs['mc-legacy-signed'] = {
+      ...templateMc('mc-legacy-signed'),
+      status: 'signed',
+      contract: { salary: 500, signedOn: { year: 1, month: 1, week: 1 }, lengthWeeks: 52, revenueShare: 0.2 },
+    };
+    v4.rosterOrder.push('mc-legacy-signed');
+    v4.mcs['mc-legacy-rival'] = templateMc('mc-legacy-rival');
+    v4.mcs['mc-kid-bagyo']!.rivalries['mc-legacy-rival'] = { heat: 30 };
+    v4.mcs['mc-legacy-battled'] = templateMc('mc-legacy-battled');
+    v4.battles.history = ['res-legacy'];
+    v4.battles.results['res-legacy'] = {
+      id: 'res-legacy',
+      setup: {
+        id: 'btl-legacy',
+        format: '1v1',
+        venueId: 'venue-barangay-court',
+        date: { year: 1, month: 1, week: 1 },
+        sides: {
+          A: { side: 'A', mcIds: ['mc-kid-bagyo'], displayName: 'Kid Bagyo', isPlayer: true },
+          B: { side: 'B', mcIds: ['mc-legacy-battled'], displayName: 'Legacy', isPlayer: false },
+        },
+        isTitleMatch: false,
+        judgeIds: ['judge-mang-pen', 'judge-ate-hype', 'judge-doc-flow'],
+        beatIds: ['beat-acapella', 'beat-acapella', 'beat-acapella'],
+        seed: 1,
+      },
+      rounds: [],
+      judges: [],
+      crowd: { hypeByRound: [0, 0, 0], favorite: 'A', peakHype: 0 },
+      verdict: { winner: 'A', split: '3-0', bodybag: true, callout: '3-0!' },
+      rewards: { purse: 0, xpByMc: {}, cloutByMc: {}, labelFame: 0 },
+      videoId: 'vid-legacy',
+      replay: { openingHype: 0 },
+    };
+
+    const migrated = validateAndMigrateGameState(v4);
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    expect(migrated.value.version).toBe(5);
+    expect(migrated.value.clock.speed).toBe(1);
+    expect(migrated.value.mcs['mc-kid-bagyo']!.hometown).toBe('Davao del Sur');
+    expect(migrated.value.mcs['mc-kid-bagyo']!.record.draws).toBe(1);
+    expect(migrated.value.mcs['mc-legacy-untouched']).toBeUndefined();
+    expect(migrated.value.mcs['mc-legacy-signed']).toBeDefined();
+    expect(migrated.value.mcs['mc-legacy-rival']).toBeDefined();
+    expect(migrated.value.mcs['mc-legacy-battled']).toBeDefined();
+
+    // Reject negative draws.
+    const badDraws = actions.exportSave();
+    badDraws.state.mcs['mc-kid-bagyo']!.record.draws = -1;
+    expect(actions.importSave(badDraws).ok).toBe(false);
   });
 });

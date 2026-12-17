@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -18,15 +18,20 @@ import { getAchievementProgress } from '@/engine/achievements';
 import { COMBOS, DRILLS_BY_ID, TOURNAMENTS, TRAITS } from '@/data';
 import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS, YEAR_END_AWARDS } from '@/data/career';
 import { formatPeso, formatViews } from '@/lib/utils';
-import { McPortrait, TrophySprite } from '@/sprites';
+import { McPortrait, PixelIcon, TrophySprite } from '@/sprites';
 import type { GameState } from '@/types/game';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, Badge, Button, Progress } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
 import { RankingsBoard } from './RankingsBoard';
 import { ContextTip } from '@/components/ui/ContextTip';
+import { ListBoundary } from '@/components/ui/ListFeedback';
 import { useText } from '@/i18n';
 
-type LogSubTab = 'overview' | 'achievements' | 'hall' | 'ledger' | 'combos' | 'calendar' | 'rankings';
+const FlipTopDirectory = lazy(() =>
+  import('./FlipTopDirectory').then(({ FlipTopDirectory }) => ({ default: FlipTopDirectory })),
+);
+
+type LogSubTab = 'overview' | 'achievements' | 'hall' | 'ledger' | 'combos' | 'calendar' | 'rankings' | 'fliptop';
 
 function AchievementsPanel({ state }: { state: GameState }) {
   const achievements = getAchievementProgress(state);
@@ -167,9 +172,24 @@ export function CareerLogView() {
               {label}
             </Button>
           ))}
+          <Button
+            variant={subTab === 'fliptop' ? 'primary' : 'outline'}
+            size="xs"
+            className="md:min-h-11"
+            aria-pressed={subTab === 'fliptop'}
+            onClick={() => setSubTab('fliptop')}
+          >
+            <PixelIcon name="mic" size={16} />
+            FlipTop
+          </Button>
         </div>
       </div>
 
+      {subTab === 'fliptop' && (
+        <ListBoundary error="Could not load the FlipTop directory.">
+          <FlipTopDirectory />
+        </ListBoundary>
+      )}
       {subTab === 'rankings' && <RankingsBoard state={state} />}
       {subTab === 'achievements' && <AchievementsPanel state={state} />}
       {subTab === 'hall' && <HallOfFame state={state} />}

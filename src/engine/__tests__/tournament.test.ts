@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TOURNAMENTS_BY_ID } from '@/data';
+import { STARTER_MCS } from '@/data/starterMcs';
 import {
   clearAllSaves,
   getEligibleTournaments,
@@ -228,4 +229,22 @@ describe('tournament brackets, AI simulation, and trophies', () => {
     });
     expect(useGame.getState().state!.finances.cash).toBe(cash);
   }, 20_000);
+
+  it('materializes only chosen bracket entrants into state.mcs when registering', () => {
+    const actions = useGame.getState().actions;
+    expect(Object.keys(useGame.getState().state!.mcs)).toHaveLength(STARTER_MCS.length);
+
+    const reg = actions.registerTournament('tourney-rookie-cypher-open', ['mc-lodi-kalabaw']);
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) return;
+
+    const state = useGame.getState().state!;
+    const inst = state.tournaments.instances[reg.value]!;
+    for (const entrant of inst.entrants) {
+      for (const mcId of entrant.mcIds) {
+        expect(state.mcs[mcId]).toBeDefined();
+      }
+    }
+    expect(Object.keys(state.mcs).length).toBeLessThanOrEqual(STARTER_MCS.length + 7);
+  });
 });

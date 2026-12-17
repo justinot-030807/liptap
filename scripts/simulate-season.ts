@@ -1,4 +1,5 @@
-import { DRILLS, GEAR, MC_POOL, TACTICS, TOURNAMENTS, VENUES } from '../src/data';
+import { DRILLS, GEAR, TACTICS, TOURNAMENTS, VENUES } from '../src/data';
+import { STARTER_MCS } from '../src/data/starterMcs';
 import { advancePlayback, chooseTactic, finishBattle, getBattleTimingCue, scheduleShowcase, startBattle, submitBattleTiming } from '../src/engine/battle';
 import { getBattleRoundBeat } from '../src/engine/battleSim';
 import { advanceSimulationTicks, createNewGameState } from '../src/engine/clock';
@@ -9,13 +10,13 @@ import { getEffectiveStats, getMcOverall, getNextPlayerMatch, getSignedMcs, getS
 import { buildStation, upgradeStudioTier } from '../src/engine/studio';
 import { nextTournamentMatch, registerTournament } from '../src/engine/tournament';
 import { startTraining } from '../src/engine/training';
-import { compareDates, getWeekIndex } from '../src/engine/utils';
+import { compareDates, getAllKnownMcs, getWeekIndex } from '../src/engine/utils';
 import { createRng, hashSeed, type Rng } from '../src/lib/rng';
 import type { GameFeedEvent } from '../src/types/actions';
 import { TICKS_PER_WEEK, type BattleSetup, type GameState, type MC, type NewGameOptions } from '../src/types/game';
 
 const difficulties = ['chill', 'standard', 'hardcore'] as const;
-const starters = MC_POOL.filter((mc) => mc.startsAs === 'free_agent' && mc.level === 1);
+const starters = STARTER_MCS;
 const checkpoints = new Set(Array.from({ length: 12 }, (_, index) => (index + 1) * 12));
 const titleId = 'tourney-isabuhay';
 
@@ -71,7 +72,7 @@ function bookBattle(state: GameState, roster: MC[], reserve: number, rng: Rng, f
   if (week % 2 !== 0 || !roster[0]) return;
   const lead = roster[0];
   const overall = getMcOverall(lead, state);
-  const rivals = Object.values(state.mcs)
+  const rivals = getAllKnownMcs(state)
     .filter((mc) => mc.status === 'rival' || mc.status === 'free_agent')
     .sort((a, b) => Math.abs(getMcOverall(a, state) - overall) - Math.abs(getMcOverall(b, state) - overall));
   const rival = rng.pick(rivals.slice(0, 5));
@@ -119,7 +120,7 @@ function simulateCareer(difficulty: NewGameOptions['difficulty'], seed: number) 
 
     const reserve = 3 * (500 + roster.reduce((sum, mc) => sum + (mc.contract?.salary ?? 0), 0));
     if (roster.length < (week >= 20 ? 2 : 1) && state.finances.cash > reserve + 8000) {
-      const recruit = MC_POOL.find((mc) => state.mcs[mc.id]?.status === 'free_agent');
+      const recruit = getAllKnownMcs(state).find((mc) => mc.status === 'free_agent');
       if (recruit) signMc(state, recruit.id);
     }
     const available = getSignedMcs(state).filter((mc) => mc.restWeeks === 0);

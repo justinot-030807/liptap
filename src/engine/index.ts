@@ -1,4 +1,5 @@
 export { useGame } from './store';
+export { FAST_FORWARD_UNLOCK_MESSAGE, isFastForwardUnlocked } from './clock';
 export {
   getBeatById,
   getEffectiveHidden,
@@ -19,6 +20,8 @@ export {
   addWeeks,
   compareDates,
   dateFromWeekIndex,
+  getAllKnownMcs,
+  getCatalogMc,
   getWeekIndex,
   getXpForNextLevel,
 } from './utils';

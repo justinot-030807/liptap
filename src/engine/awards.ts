@@ -4,6 +4,7 @@ import { YEAR_END_AWARDS, YEAR_END_DATE } from '@/data/career';
 import type { GameFeedEvent } from '@/types/actions';
 import type { AwardCategory, BattleResult, GameState, HallOfFameEntry, ID, Trophy } from '@/types/game';
 import { playerSideOf } from './achievements';
+import { getMcById } from './selectors';
 import { applyCash, getWeekIndex, pushNotification } from './utils';
 
 interface SeasonMc {
@@ -18,7 +19,7 @@ interface SeasonMc {
 
 function honorees(state: GameState, ids: ID[]): HallOfFameEntry['honorees'] {
   return ids.flatMap((id) => {
-    const mc = state.mcs[id];
+    const mc = getMcById(state, id);
     return mc ? [{ name: mc.stageName, appearance: { ...mc.appearance } }] : [];
   });
 }

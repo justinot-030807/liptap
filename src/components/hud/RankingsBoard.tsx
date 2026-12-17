@@ -1,8 +1,10 @@
 import { useContext } from 'react';
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react';
-import { Card, CardContent, CardHeader } from '@/components/ui';
+import { Badge, Card, CardContent, CardHeader } from '@/components/ui';
 import { formatGameDate } from '@/components/ui/gameLabels';
-import { dateFromWeekIndex } from '@/engine';
+import { getFlipTopProfile } from '@/data/fliptopRoster';
+import { dateFromWeekIndex, getMcById } from '@/engine';
+import { PixelIcon } from '@/sprites';
 import type { GameState, RankingEntry } from '@/types/game';
 import { DossierNavigation } from './DossierNavigation';
 
@@ -47,8 +49,45 @@ export function RankingsBoard({ state }: { state: GameState }) {
             </thead>
             <tbody>
               {entries.map((entry) => {
-                const mc = state.mcs[entry.mcId];
+                const mc = getMcById(state, entry.mcId);
+                const profile = getFlipTopProfile(entry.mcId);
                 const signed = mc?.status === 'signed';
+                const hometown =
+                  profile && profile.hometown !== 'Unlisted'
+                    ? profile.hometown
+                    : mc?.hometown && mc.hometown !== 'Unlisted'
+                      ? mc.hometown
+                      : null;
+                const division =
+                  profile &&
+                  profile.division !== 'Unlisted' &&
+                  profile.division.toLowerCase() !== (hometown ?? '').toLowerCase()
+                    ? profile.division
+                    : null;
+                const isChamp = Boolean(profile?.titles.some((title) => !/\bfinalist\b/i.test(title)));
+
+                const metaLine = (
+                  <span className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-1 font-sans text-xs font-normal text-muted-foreground">
+                    {hometown && <span className="max-w-full truncate">{hometown}</span>}
+                    {division && (
+                      <span className="hidden max-w-full truncate sm:inline">
+                        {hometown ? `· ${division}` : division}
+                      </span>
+                    )}
+                    {profile?.isFounderHost && (
+                      <Badge variant="default" className="border-ink bg-primary px-1.5 py-0 text-[11px] text-ink">
+                        Host
+                      </Badge>
+                    )}
+                    {isChamp && (
+                      <Badge variant="gold" className="px-1.5 py-0 text-[11px]">
+                        <PixelIcon name="trophy" size={11} />
+                        Champ
+                      </Badge>
+                    )}
+                  </span>
+                );
+
                 return (
                   <tr key={entry.mcId} className={`border-b border-border/60 last:border-none ${signed ? 'bg-teal/10' : ''}`}>
                     <td className="px-2 py-2 font-game font-bold">{entry.rank}</td>
@@ -56,13 +95,20 @@ export function RankingsBoard({ state }: { state: GameState }) {
                       {signed && openDossier ? (
                         <button
                           type="button"
-                          className="flex min-h-11 w-full flex-wrap items-center gap-x-2 rounded-sm text-left text-teal underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                          className="flex min-h-11 w-full flex-col justify-center rounded-sm py-0.5 text-left text-teal underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                           onClick={() => openDossier(mc.id)}
                         >
-                          {mc.stageName} <span className="font-sans text-xs font-normal">Your crew</span>
+                          <span className="flex flex-wrap items-center gap-x-2">
+                            <span>{mc.stageName}</span>
+                            <span className="font-sans text-xs font-normal">Your crew</span>
+                          </span>
+                          {(hometown || division || isChamp || profile?.isFounderHost) && metaLine}
                         </button>
                       ) : (
-                        <span className="flex min-h-11 items-center">{mc?.stageName ?? 'Unknown MC'}</span>
+                        <span className="flex min-h-11 flex-col justify-center py-0.5">
+                          <span>{mc?.stageName ?? 'Unknown MC'}</span>
+                          {(hometown || division || isChamp || profile?.isFounderHost) && metaLine}
+                        </span>
                       )}
                     </th>
                     <td className="px-1 py-2 text-right">{entry.rating.toLocaleString('en-PH')}</td>

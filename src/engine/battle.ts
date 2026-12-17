@@ -1,6 +1,8 @@
 import {
   BEATS,
+  getFlipTopProfile,
   JUDGES,
+  MC_POOL_BY_ID,
   PEN_PREP,
   PEN_PREP_LIMIT,
   TACTICS,
@@ -45,6 +47,7 @@ import {
   GRUDGE_VIEWS_MULTIPLIER,
   recordBattleRivalries,
 } from './rivalry';
+import { getMcById } from './selectors';
 import { handleTournamentMatchFinished } from './tournament';
 import {
   applyCash,
@@ -52,6 +55,7 @@ import {
   checkUnlocks,
   clamp,
   commitRng,
+  ensureMcFromPool,
   err,
   getStaffSkillSum,
   getWeekIndex,
@@ -63,6 +67,13 @@ import {
   pushNotification,
   takeRng,
 } from './utils';
+
+const MEMORIAM_MESSAGE = 'In Memoriam emcees are honored in the directory only.';
+
+function isMemoriamMc(id: ID): boolean {
+  return MC_POOL_BY_ID[id]?.leagueStatus === 'memoriam'
+    || getFlipTopProfile(id)?.leagueStatus === 'memoriam';
+}
 
 export function scheduleShowcase(
   state: GameState,
@@ -86,7 +97,8 @@ export function scheduleShowcase(
 
   const sideAMcs: MC[] = [];
   for (const id of sideA) {
-    const mc = state.mcs[id];
+    if (isMemoriamMc(id)) return err('invalid_state', MEMORIAM_MESSAGE);
+    const mc = getMcById(state, id);
     if (!mc) return err('not_found', 'Hindi mahanap ang napiling MC sa Side A.');
     if (mc.status !== 'signed') {
       return err('invalid_state', `Hindi naka-sign sa label si ${mc.stageName}.`);
@@ -105,7 +117,8 @@ export function scheduleShowcase(
 
   const sideBMcs: MC[] = [];
   for (const id of sideB) {
-    const mc = state.mcs[id];
+    if (isMemoriamMc(id)) return err('invalid_state', MEMORIAM_MESSAGE);
+    const mc = getMcById(state, id);
     if (!mc) return err('not_found', 'Hindi mahanap ang kalaban sa Side B.');
     if (mc.status === 'retired') {
       return err('invalid_state', `Nagretiro na si ${mc.stageName}.`);
@@ -223,7 +236,10 @@ export function startBattle(
   }
   for (const side of [setup.sides.A, setup.sides.B]) {
     for (const id of side.mcIds) {
-      const mc = state.mcs[id];
+      if (isMemoriamMc(id)) {
+        return err('invalid_state', MEMORIAM_MESSAGE);
+      }
+      const mc = getMcById(state, id);
       if (!mc || mc.status === 'retired') {
         return err('not_found', `MC "${id}" is unavailable for this battle.`);
       }
@@ -239,6 +255,17 @@ export function startBattle(
     if (state.finances.cash < venue.bookingCost) {
       return err('insufficient_funds', `Kulang ang pondo para sa booking ng ${venue.name}.`);
     }
+  }
+
+  // Materialize all participants into `state.mcs` only after every check passes.
+  for (const id of mcIds) {
+    const mc = ensureMcFromPool(state, id);
+    if (!mc) {
+      return err('not_found', `MC "${id}" is unavailable for this battle.`);
+    }
+  }
+
+  if (!setup.tournamentInstanceId && venue.bookingCost > 0) {
     applyCash(state, 'booking', -venue.bookingCost, `Venue booking: ${venue.name}`);
   }
 

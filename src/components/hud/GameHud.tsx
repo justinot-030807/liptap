@@ -1,6 +1,12 @@
 import { DossierNavigation } from './DossierNavigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useGame, getEligibleTournaments, getMcById } from '@/engine';
+import {
+  FAST_FORWARD_UNLOCK_MESSAGE,
+  getEligibleTournaments,
+  getMcById,
+  isFastForwardUnlocked,
+  useGame,
+} from '@/engine';
 import { audioEngine, playFeedSfx } from '@/audio';
 import { COMBOS_BY_ID, STUDIO_TIERS } from '@/data';
 import { ACHIEVEMENTS } from '@/data/career';
@@ -44,6 +50,27 @@ const TICK_INTERVAL_MS: Record<1 | 2 | 3, number> = {
   2: 450,
   3: 300,
 };
+
+function PixelLockGlyph() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="pixelated shrink-0"
+      shapeRendering="crispEdges"
+    >
+      <rect x="5" y="2" width="6" height="2" fill="currentColor" />
+      <rect x="4" y="3" width="2" height="4" fill="currentColor" />
+      <rect x="10" y="3" width="2" height="4" fill="currentColor" />
+      <rect x="3" y="7" width="10" height="7" fill="currentColor" />
+      <rect x="4" y="8" width="8" height="5" fill="#ffbe2e" />
+      <rect x="7" y="9" width="2" height="2" fill="currentColor" />
+      <rect x="7" y="11" width="2" height="1" fill="currentColor" />
+    </svg>
+  );
+}
 
 function PixelInstallGlyph() {
   return (
@@ -114,12 +141,33 @@ export function GameHud({
   const hasCareer = Boolean(state);
   const visible = usePageVisible();
   const paused = state?.clock.paused ?? true;
-  const speed = state?.clock.speed ?? 0;
+  const ffUnlocked = state ? isFastForwardUnlocked(state) : false;
+  const rawSpeed = state?.clock.speed ?? 0;
+  const speed: GameSpeed = !ffUnlocked && rawSpeed > 1 ? 1 : rawSpeed;
   const hasLiveBattle = Boolean(state?.battles.live);
   const dialogOpen = saveOpen || settingsOpen || notifsOpen || pwa.guideOpen;
   const awardsYear = state?.career.pendingAwardsYear ?? null;
   const hasCareerDialog = awardsYear !== null || Boolean(state?.career.pendingUnlocks.length);
   const careerKey = state && `${state.meta.saveId}:${state.meta.createdAt}`;
+  const ffUnlockRef = useRef<{ careerKey: string | null; unlocked: boolean }>({
+    careerKey: null,
+    unlocked: false,
+  });
+
+  useEffect(() => {
+    if (!careerKey) return;
+    const prev = ffUnlockRef.current;
+    if (prev.careerKey === careerKey && !prev.unlocked && ffUnlocked) {
+      audioEngine.playSfx('great');
+      pushToast({
+        title: 'Fast-Forward Unlocked!',
+        subtitle: '2x and 3x studio speeds are now available.',
+        tone: 'gold',
+        emote: 'star',
+      });
+    }
+    ffUnlockRef.current = { careerKey, unlocked: ffUnlocked };
+  }, [careerKey, ffUnlocked, pushToast]);
 
   useEffect(() => {
     if (!visible || disableClockLoop || !hasCareer || paused || speed === 0 || hasLiveBattle || dialogOpen) return;
@@ -250,13 +298,13 @@ export function GameHud({
   const tierDef = STUDIO_TIERS.find((tier) => tier.tier === state.studio.tier) ?? STUDIO_TIERS[0]!;
   const unreadNotifs = state.notifications.filter((n) => !n.read).length;
   const activeTrainingCount = state.training.active.length;
-  const effectiveSpeed: GameSpeed = state.clock.paused ? 0 : state.clock.speed;
+  const effectiveSpeed: GameSpeed = state.clock.paused ? 0 : speed;
   const weekPct = Math.round((state.clock.tick / TICKS_PER_WEEK) * 100);
   const latestNotif = state.notifications[0];
   const tickerText = latestNotif
     ? `${latestNotif.title}${latestNotif.body ? ` — ${latestNotif.body}` : ''}`
     : `${state.studio.labelName} · ${tierDef.name} · ${
-      state.clock.paused ? 'Clock paused' : `Running ${state.clock.speed}x`
+      state.clock.paused ? 'Clock paused' : `Running ${speed}x`
     }`;
 
   const navItems: {
@@ -303,6 +351,7 @@ export function GameHud({
   ];
 
   const handleSpeedClick = (next: GameSpeed) => {
+    if ((next === 2 || next === 3) && !ffUnlocked) return;
     audioEngine.playSfx('click');
     if (next === 0) {
       if (!state.clock.paused) actions.togglePause();
@@ -391,7 +440,7 @@ export function GameHud({
             role="group"
             aria-label={t('clock')}
           >
-            {SPEED_OPTIONS.map(({ speed: s, label }, idx) => {
+            {(ffUnlocked ? SPEED_OPTIONS : SPEED_OPTIONS.filter((opt) => opt.speed <= 1)).map(({ speed: s, label }, idx) => {
               const active = effectiveSpeed === s;
               const activeCls =
                 s === 0
@@ -439,6 +488,26 @@ export function GameHud({
                 </button>
               );
             })}
+            {!ffUnlocked && (
+              <button
+                type="button"
+                disabled={hasLiveBattle}
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  pushToast({
+                    title: 'Fast-Forward Locked',
+                    subtitle: FAST_FORWARD_UNLOCK_MESSAGE,
+                    tone: 'gold',
+                  });
+                }}
+                aria-label="2x/3x Fast-forward locked — reach T5 Major Label Tower or win Isabuhay"
+                title={FAST_FORWARD_UNLOCK_MESSAGE}
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 border-l-2 border-ink bg-muted px-1.5 font-game text-xs font-bold text-ink shadow-[inset_0_2px_0_rgba(255,255,255,0.65)] transition-colors hover:bg-[#eadcb8] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] md:min-w-[38px] md:px-2 md:text-sm"
+              >
+                <PixelLockGlyph />
+                <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">2x/3x</span>
+              </button>
+            )}
           </div>
 
           {/* Right-Corner Utility Icon Buttons */}

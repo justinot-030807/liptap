@@ -1,8 +1,10 @@
 import {
   BEATS,
   BRACKET_ROUNDS,
+  getFlipTopProfile,
   JUDGES,
   MC_POOL,
+  MC_POOL_BY_ID,
   TOURNAMENTS,
   TOURNAMENTS_BY_ID,
   VENUES,
@@ -34,7 +36,9 @@ import {
   applyCash,
   checkUnlocks,
   commitRng,
+  ensureMcFromPool,
   err,
+  getAllKnownMcs,
   getWeekIndex,
   isMcInLiveBattle,
   nextId,
@@ -70,7 +74,8 @@ const ROUND_ORDER_PAIRINGS: Record<BracketSize, [number, number][]> = {
 
 function generateContenderMc(state: GameState, targetLevel: number, index: number): MC {
   const rng = takeRng(state);
-  const templateBase = rng.pick(MC_POOL);
+  const templatePool = MC_POOL.filter((m) => m.leagueStatus !== 'memoriam');
+  const templateBase = rng.pick(templatePool.length ? templatePool : MC_POOL);
   const prefixes = ['Kanto', 'Batang', 'Gabi', 'Araw', 'Sining', 'Bala', 'Kidlat', 'Alon'];
   const suffixes = ['Bara', 'Tinta', 'Bagyo', 'Talim', 'Kalye', 'Silakbo', 'Sigaw', 'Puno'];
   const stageName = `${rng.pick(prefixes)} ${rng.pick(suffixes)} ${index}`;
@@ -232,16 +237,55 @@ function buildEntrants(
     },
   ];
 
-  const aiCandidates = Object.values(state.mcs)
-    .filter((m) => m.status !== 'signed' && m.status !== 'retired' && !playerMcIds.includes(m.id))
-    .sort((a, b) => {
-      const distA = Math.abs(a.level - tierLevel);
-      const distB = Math.abs(b.level - tierLevel);
-      return distA - distB;
-    });
+  const playerSet = new Set(playerMcIds);
+  const eligible = getAllKnownMcs(state).filter(
+    (m) =>
+      m.status !== 'signed' &&
+      m.status !== 'retired' &&
+      !playerSet.has(m.id) &&
+      MC_POOL_BY_ID[m.id]?.leagueStatus !== 'memoriam' &&
+      getFlipTopProfile(m.id)?.leagueStatus !== 'memoriam',
+  );
+
+  const isActiveContender = (m: MC) => {
+    const status = MC_POOL_BY_ID[m.id]?.leagueStatus;
+    return status === undefined || status === 'active';
+  };
+
+  const rng = takeRng(state);
+  const pickByDistance = (pool: MC[], limit: number): MC[] => {
+    if (limit <= 0 || pool.length === 0) return [];
+    const buckets = new Map<number, MC[]>();
+    for (const mc of pool) {
+      const dist = Math.abs(mc.level - tierLevel);
+      const bucket = buckets.get(dist);
+      if (bucket) bucket.push(mc);
+      else buckets.set(dist, [mc]);
+    }
+    const picked: MC[] = [];
+    for (const dist of [...buckets.keys()].sort((a, b) => a - b)) {
+      for (const mc of rng.shuffle(buckets.get(dist)!)) {
+        picked.push(mc);
+        if (picked.length >= limit) return picked;
+      }
+    }
+    return picked;
+  };
 
   const neededMcs = (def.bracketSize - 1) * (def.format === '2v2' ? 2 : 1);
-  const chosenAi: MC[] = aiCandidates.slice(0, neededMcs);
+  const activePool = eligible.filter(isActiveContender);
+  const fallbackPool = eligible.filter((m) => !isActiveContender(m));
+  const selected = pickByDistance(activePool, neededMcs);
+  if (selected.length < neededMcs) {
+    selected.push(...pickByDistance(fallbackPool, neededMcs - selected.length));
+  }
+  commitRng(state, rng);
+
+  const chosenAi: MC[] = [];
+  for (const candidate of selected) {
+    const spawned = ensureMcFromPool(state, candidate.id) ?? state.mcs[candidate.id];
+    if (spawned) chosenAi.push(spawned);
+  }
 
   let genIdx = 1;
   while (chosenAi.length < neededMcs) {

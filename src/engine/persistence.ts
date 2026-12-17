@@ -9,14 +9,14 @@ import {
   type SaveSlotId,
   type SaveSlotSummary,
 } from '@/types/game';
-import { STATION_DEFS, STUDIO_TIERS } from '@/data';
+import { MC_POOL_BY_ID, STATION_DEFS, STUDIO_TIERS } from '@/data';
 import { DIFFICULTY_BALANCE } from '@/data/balance';
 import { AWARD_CATEGORIES, YEAR_END_DATE } from '@/data/career';
 import { MILESTONE_EVENTS } from '@/data/events';
 import { syncAchievements } from './achievements';
 import { archiveIsabuhayChampion, recordYearEndAwards, scheduleYearEndAwards } from './awards';
 import { teamKey } from './battleSim';
-import { createCareerProgress } from './clock';
+import { createCareerProgress, isFastForwardUnlocked } from './clock';
 import { getWeeklyEventDefinition } from './events';
 import { personalityFor } from './personality';
 import { refreshRankings } from './rankings';
@@ -120,7 +120,128 @@ export const SAVE_MIGRATIONS: SaveMigrations = {
     if (!isObject(raw) || !isObject(raw.unlocks)) return raw;
     return { ...raw, version: 4, career: createCareerProgress('standard'), unlocks: { ...raw.unlocks, events: [] } };
   },
+  4: (raw) => {
+    if (!isObject(raw) || !isObject(raw.mcs) || !isObject(raw.clock)) return raw;
+    const referenced = collectReferencedMcIds(raw);
+    const mcs: Record<string, unknown> = {};
+    for (const [id, mc] of Object.entries(raw.mcs)) {
+      const removedFictional = id.startsWith('mc-') && !Object.hasOwn(MC_POOL_BY_ID, id);
+      if (removedFictional && !referenced.has(id) && isUntouchedPoolMc(mc)) continue;
+      mcs[id] = mc;
+    }
+    const clock = { ...raw.clock };
+    if (
+      typeof clock.speed === 'number' &&
+      clock.speed > 1 &&
+      isObject(raw.studio) &&
+      typeof raw.studio.tier === 'number' &&
+      isObject(raw.career) &&
+      typeof raw.career.generation === 'number' &&
+      isObject(raw.career.achievements) &&
+      Array.isArray(raw.career.hallOfFame) &&
+      raw.career.hallOfFame.every(isObject) &&
+      isObject(raw.tournaments) &&
+      Array.isArray(raw.tournaments.trophies) &&
+      raw.tournaments.trophies.every(isObject) &&
+      !isFastForwardUnlocked({
+        studio: raw.studio as unknown as GameState['studio'],
+        career: raw.career as unknown as GameState['career'],
+        tournaments: raw.tournaments as unknown as GameState['tournaments'],
+      })
+    ) {
+      clock.speed = 1;
+    }
+    return { ...raw, version: 5, mcs, clock };
+  },
 };
+
+function addStringIds(target: Set<string>, values: unknown): void {
+  if (!Array.isArray(values)) return;
+  for (const value of values) {
+    if (typeof value === 'string') target.add(value);
+  }
+}
+
+function addSetupMcIds(target: Set<string>, setup: unknown): void {
+  if (!isObject(setup) || !isObject(setup.sides)) return;
+  for (const side of [setup.sides.A, setup.sides.B]) {
+    if (isObject(side)) addStringIds(target, side.mcIds);
+  }
+}
+
+function collectReferencedMcIds(raw: Record<string, unknown>): Set<string> {
+  const referenced = new Set<string>();
+  addStringIds(referenced, raw.rosterOrder);
+  if (isObject(raw.career) && typeof raw.career.legacyMcId === 'string') {
+    referenced.add(raw.career.legacyMcId);
+  }
+  if (isObject(raw.battles)) {
+    if (isObject(raw.battles.live)) addSetupMcIds(referenced, raw.battles.live.setup);
+    if (isObject(raw.battles.results)) {
+      for (const result of Object.values(raw.battles.results)) {
+        if (isObject(result)) addSetupMcIds(referenced, result.setup);
+      }
+      if (Array.isArray(raw.battles.history)) {
+        for (const id of raw.battles.history) {
+          if (typeof id !== 'string') continue;
+          const result = raw.battles.results[id];
+          if (isObject(result)) addSetupMcIds(referenced, result.setup);
+        }
+      }
+    }
+  }
+  if (isObject(raw.tournaments)) {
+    if (isObject(raw.tournaments.instances)) {
+      for (const inst of Object.values(raw.tournaments.instances)) {
+        if (!isObject(inst) || !Array.isArray(inst.entrants)) continue;
+        for (const entrant of inst.entrants) {
+          if (isObject(entrant)) addStringIds(referenced, entrant.mcIds);
+        }
+      }
+    }
+    if (Array.isArray(raw.tournaments.trophies)) {
+      for (const trophy of raw.tournaments.trophies) {
+        if (isObject(trophy)) addStringIds(referenced, trophy.mcIds);
+      }
+    }
+  }
+  if (isObject(raw.training) && Array.isArray(raw.training.active)) {
+    for (const session of raw.training.active) {
+      if (isObject(session) && typeof session.mcId === 'string') referenced.add(session.mcId);
+    }
+  }
+  if (isObject(raw.world) && isObject(raw.world.pendingEvent)) {
+    const { mcId, rivalId } = raw.world.pendingEvent;
+    if (typeof mcId === 'string') referenced.add(mcId);
+    if (typeof rivalId === 'string') referenced.add(rivalId);
+  }
+  if (isObject(raw.mcs)) {
+    for (const [id, mc] of Object.entries(raw.mcs)) {
+      if (!isObject(mc) || !isObject(mc.rivalries)) continue;
+      const rivals = Object.keys(mc.rivalries);
+      if (rivals.length > 0) {
+        referenced.add(id);
+        for (const rivalId of rivals) referenced.add(rivalId);
+      }
+    }
+  }
+  return referenced;
+}
+
+function isUntouchedPoolMc(mc: unknown): boolean {
+  if (!isObject(mc)) return false;
+  if (mc.status === 'signed' || mc.contract !== null) return false;
+  if (typeof mc.xp === 'number' && mc.xp > 0) return false;
+  if (isObject(mc.equippedGear) && Object.keys(mc.equippedGear).length > 0) return false;
+  if (isObject(mc.rivalries) && Object.keys(mc.rivalries).length > 0) return false;
+  if (isObject(mc.record)) {
+    const { wins, losses, draws, championships, battlesPlayed, totalViews } = mc.record;
+    if ([wins, losses, draws, championships, battlesPlayed, totalViews].some((n) => typeof n === 'number' && n > 0)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function buildSaveSummary(state: GameState, slotId: SaveSlotId): SaveSlotSummary {
   return {
@@ -290,6 +411,9 @@ export function validateAndMigrateGameState(raw: unknown): ActionResult<GameStat
       return err('invalid_input', 'Could not restore career progress from this save.');
     }
   }
+  if (state.clock.speed > 1 && !isFastForwardUnlocked(state)) {
+    state.clock.speed = 1;
+  }
   return ok(state);
 }
 
@@ -345,6 +469,7 @@ function isWorldMc(mc: unknown): boolean {
   const { stats, record, hidden } = mc;
   return isObject(stats) && CORE_STAT_KEYS.every((stat) => Number.isFinite(stats[stat])) &&
     isObject(record) && [record.wins, record.losses, record.championships].every(Number.isFinite) &&
+    (record.draws === undefined || (typeof record.draws === 'number' && Number.isFinite(record.draws) && record.draws >= 0)) &&
     isObject(hidden) && typeof hidden.clout === 'number' && Number.isFinite(hidden.clout) && hidden.clout >= 0 &&
     Object.values(mc.rivalries).every((rivalry) =>
       isObject(rivalry) && typeof rivalry.heat === 'number' && Number.isInteger(rivalry.heat) &&

@@ -1,5 +1,6 @@
 import {
   GEAR,
+  MC_POOL,
   MC_POOL_BY_ID,
   STATION_LIST,
   TOURNAMENTS,
@@ -194,6 +195,10 @@ export function awardMcXp(
 }
 
 export function instantiateMc(tpl: MCTemplate, overrides?: Partial<MC>): MC {
+  const init = tpl.initialRecord;
+  const wins = init?.wins ?? 0;
+  const losses = init?.losses ?? 0;
+  const draws = init?.draws ?? 0;
   return {
     id: tpl.id,
     name: tpl.name,
@@ -207,14 +212,15 @@ export function instantiateMc(tpl: MCTemplate, overrides?: Partial<MC>): MC {
     potential: { ...tpl.potential },
     hidden: { ...tpl.hidden },
     record: {
-      wins: 0,
-      losses: 0,
-      koWins: 0,
-      championships: 0,
-      battlesPlayed: 0,
-      totalViews: 0,
-      bestStreak: 0,
-      currentStreak: 0,
+      wins,
+      losses,
+      draws,
+      koWins: init?.koWins ?? 0,
+      championships: init?.championships ?? 0,
+      battlesPlayed: init?.battlesPlayed ?? wins + losses + draws,
+      totalViews: init?.totalViews ?? 0,
+      bestStreak: init?.bestStreak ?? 0,
+      currentStreak: init?.currentStreak ?? 0,
     },
     energy: tpl.maxEnergy,
     maxEnergy: tpl.maxEnergy,
@@ -228,7 +234,7 @@ export function instantiateMc(tpl: MCTemplate, overrides?: Partial<MC>): MC {
     knownTactics: [...tpl.knownTactics],
     signatureTactic: tpl.signatureTactic,
     signatureLines: [...tpl.signatureLines],
-    status: tpl.startsAs,
+    status: tpl.leagueStatus === 'memoriam' ? 'retired' : tpl.startsAs,
     contract: null,
     restWeeks: 0,
     rivalIds: [],
@@ -236,9 +242,55 @@ export function instantiateMc(tpl: MCTemplate, overrides?: Partial<MC>): MC {
   };
 }
 
-export function ensureMcFromPool(state: GameState, id: ID): MC | undefined {
-  if (state.mcs[id]) return state.mcs[id];
+let catalogCache: Map<ID, MC> | null = null;
+let catalogPoolRef: readonly MCTemplate[] | null = null;
+
+function getCatalogCache(): Map<ID, MC> {
+  if (catalogCache && catalogPoolRef === MC_POOL) return catalogCache;
+  catalogPoolRef = MC_POOL;
+  catalogCache = new Map();
+  return catalogCache;
+}
+
+/**
+ * Read-only lazily instantiated view of a pool MC (not stored in `state.mcs`).
+ * Callers must call `ensureMcFromPool(draft, id)` before mutating an MC.
+ */
+export function getCatalogMc(id: ID): MC | undefined {
+  const cache = getCatalogCache();
+  const existing = cache.get(id);
+  if (existing) return existing;
   const tpl = MC_POOL_BY_ID[id];
+  if (!tpl) return undefined;
+  const mc = instantiateMc(tpl);
+  cache.set(id, mc);
+  return mc;
+}
+
+/**
+ * Read-only list of every known MC in deterministic catalog-first order.
+ * Live entries in `state.mcs` override lazily instantiated `MC_POOL` templates;
+ * generated or legacy entries not in `MC_POOL` follow at the end.
+ */
+export function getAllKnownMcs(state: Pick<GameState, 'mcs'>): MC[] {
+  const result: MC[] = [];
+  for (const tpl of MC_POOL) {
+    const live = Object.hasOwn(state.mcs, tpl.id) ? state.mcs[tpl.id] : undefined;
+    const mc = live ?? getCatalogMc(tpl.id);
+    if (mc) result.push(mc);
+  }
+  for (const [id, mc] of Object.entries(state.mcs)) {
+    if (!Object.hasOwn(MC_POOL_BY_ID, id)) {
+      result.push(mc);
+    }
+  }
+  return result;
+}
+
+export function ensureMcFromPool(state: GameState, id: ID): MC | undefined {
+  const tpl = MC_POOL_BY_ID[id];
+  if (tpl?.leagueStatus === 'memoriam') return undefined;
+  if (state.mcs[id]) return state.mcs[id];
   if (!tpl) return undefined;
   const mc = instantiateMc(tpl);
   state.mcs[mc.id] = mc;

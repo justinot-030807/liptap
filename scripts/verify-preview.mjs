@@ -90,10 +90,10 @@ async function verifyPreview(context) {
   await page.locator('[data-guide-target=train]:visible').first().click();
   const dock = page.getByRole('dialog');
   if (await dock.isVisible()) await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '3x', exact: true }).click();
+  await page.getByRole('button', { name: '1x', exact: true }).click();
   // Warm the studio through its first drill and defer the first decision so the
   // sample measures continuous studio play while the calendar keeps running.
-  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click({ timeout: 45_000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click({ timeout: 120_000 });
   await page.getByRole('button', { name: 'Resume weekly event' }).waitFor();
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -143,10 +143,10 @@ async function verifyPreview(context) {
     const hiddenTicks = savedTicks() - endTick;
     Reflect.deleteProperty(document, 'hidden');
     document.dispatchEvent(new Event('visibilitychange'));
-    return { durationMs, speed: 3, ticks: endTick - startTick, hiddenTicks, longTasks, longFrames };
+    return { durationMs, speed: 1, ticks: endTick - startTick, hiddenTicks, longTasks, longFrames };
   }, traceDurationMs);
   console.log('Studio sample', JSON.stringify(studio));
-  assert.ok(studio.ticks >= Math.floor(traceDurationMs / 300 * 0.95), JSON.stringify(studio));
+  assert.ok(studio.ticks >= Math.floor(traceDurationMs / 900 * 0.95), JSON.stringify(studio));
   assert.equal(studio.hiddenTicks, 0);
 
   // Check launch artwork after sampling so the studio run only decodes gameplay assets.

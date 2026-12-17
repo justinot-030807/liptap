@@ -119,6 +119,9 @@ export function StudioUpgradesPanel({
               <Badge variant="outline">{nextTier.maxStations} Stations</Badge>
               <Badge variant="outline">{nextTier.maxRoster} MCs</Badge>
               <Badge variant="outline">{nextTier.maxStaff} Staff</Badge>
+              {nextTier.tier === 5 && (
+                <Badge variant="gold">Unlocks 2x/3x Fast-Forward</Badge>
+              )}
             </div>
 
             <Button
@@ -144,7 +147,7 @@ export function StudioUpgradesPanel({
         <Card className="border-gold/50">
           <CardContent className="flex items-center gap-3 p-4 text-sm text-gold">
             <CheckCircle2 className="h-5 w-5 shrink-0" />
-            <span>Your label operates from the pinnacle Major Label Tower!</span>
+            <span>Your label operates from the pinnacle Major Label Tower! 2x/3x Fast-Forward unlocked.</span>
           </CardContent>
         </Card>
       )}
