@@ -1,15 +1,8 @@
 import { lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Award,
-  Calendar,
   Check,
-  Crown,
-  GitBranch,
   Lock,
-  Swords,
-  Trophy,
-  Users,
 } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, TOURNAMENTS, TOURNAMENTS_BY_ID } from '@/data';
 import {
@@ -22,7 +15,7 @@ import {
 } from '@/engine';
 import { audioEngine } from '@/audio';
 import { cn, formatPeso } from '@/lib/utils';
-import { McSprite, TrophySprite } from '@/sprites';
+import { McSprite, PixelIcon, TrophySprite } from '@/sprites';
 import type {
   BattleResult,
   ID,
@@ -47,11 +40,14 @@ export interface TournamentViewProps {
 
 type TournamentSubTab = 'leagues' | 'bracket' | 'trophies';
 
+const KAIRO_CARD =
+  'rounded border-2 border-[#2a1d15] bg-[#fffdf5] shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_3px_0_#2a1d15]';
+
 const TIER_STYLES: Record<TournamentTier, string> = {
-  local: 'border-border bg-secondary text-foreground',
-  regional: 'border-teal/50 bg-teal/15 text-teal',
-  national: 'border-gold/50 bg-gold/15 text-gold',
-  major: 'border-crimson/60 bg-crimson/15 text-crimson',
+  local: 'border-[#2a1d15] bg-[#f6efd9] text-[#2a1d15]',
+  regional: 'border-[#2a1d15] bg-[#e0f3ec] text-[#0e5a50]',
+  national: 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15]',
+  major: 'border-[#2a1d15] bg-[#a8292b] text-[#fffdf5]',
 };
 
 const MONTH_NAMES = [
@@ -125,6 +121,7 @@ export function TournamentView({
 
   const eligibleDefs = getEligibleTournaments(state);
   const eligibleIds = new Set(eligibleDefs.map((d) => d.id));
+  const hasReadyMatch = instancesList.some((i) => getNextPlayerMatch(i, state));
 
   const openRegistrationModal = (def: TournamentDef) => {
     setErrorMsg(null);
@@ -225,51 +222,61 @@ export function TournamentView({
     : null;
 
   return (
-    <div className={cn('space-y-5', className)}>
-      {/* Header & Sub-Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
-        <div>
+    <div className={cn('space-y-4', className)}>
+      {/* Header & Single-Line Kairosoft Sub-Navigation */}
+      <div className={cn(KAIRO_CARD, 'flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4')}>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2">
             <h1 className="game-page-title">{t('tournamentBrackets')}</h1>
             <ContextTip topic={t(subTab === 'bracket' ? 'bracket' : 'leagues')}>
               {t(subTab === 'bracket' ? 'tipBracket' : 'tipLeagues')}
             </ContextTip>
           </div>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-[#5a452e] sm:text-sm">
             Compete in seasonal FlipTop brackets from Barangay Cyphers up to Araneta Coliseum.
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-secondary p-1" role="group" aria-label="League sections">
+        <div
+          className="grid w-full grid-cols-3 gap-1 rounded border-2 border-[#2a1d15] bg-[#e9cf92] p-1 shadow-[inset_0_2px_0_rgba(42,29,21,0.14)] sm:w-auto"
+          role="group"
+          aria-label="League sections"
+        >
           <button
             type="button"
             onClick={() => setSubTab('leagues')}
             aria-pressed={subTab === 'leagues'}
             className={cn(
-              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
+              'inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xs border-2 px-1.5 py-1.5 font-game text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:text-sm',
               subTab === 'leagues'
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+                ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c]'
+                : 'border-transparent text-[#3f2d1f] hover:bg-[#fffdf5]/75',
             )}
           >
-            <Calendar className="h-3.5 w-3.5" />
-            {t('leagues')}
+            <PixelIcon name="calendar" size={14} className="shrink-0" />
+            <span>{t('leagues')}</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('bracket')}
             aria-pressed={subTab === 'bracket'}
             className={cn(
-              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
+              'relative inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xs border-2 px-1.5 py-1.5 font-game text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:text-sm',
               subTab === 'bracket'
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+                ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c]'
+                : 'border-transparent text-[#3f2d1f] hover:bg-[#fffdf5]/75',
             )}
           >
-            <GitBranch className="h-3.5 w-3.5" />
-            {t('bracket')}
-            {instancesList.some((i) => getNextPlayerMatch(i, state)) && (
-              <Check aria-label="Match ready" className="size-4 shrink-0 text-teal" />
+            <PixelIcon name="battle" size={14} className="shrink-0" />
+            <span>{t('bracket')}</span>
+            {hasReadyMatch && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1 top-1 size-2 rounded-full border border-[#2a1d15] bg-[#148f82]"
+                />
+                <span className="sr-only"> Match ready</span>
+              </>
             )}
           </button>
           <button
@@ -277,14 +284,14 @@ export function TournamentView({
             onClick={() => setSubTab('trophies')}
             aria-pressed={subTab === 'trophies'}
             className={cn(
-              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded px-1.5 py-1.5 font-game text-sm font-semibold transition-colors sm:px-3',
+              'inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xs border-2 px-1.5 py-1.5 font-game text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:text-sm',
               subTab === 'trophies'
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+                ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c]'
+                : 'border-transparent text-[#3f2d1f] hover:bg-[#fffdf5]/75',
             )}
           >
-            <Trophy className="h-3.5 w-3.5" />
-            {t('trophies')}
+            <PixelIcon name="trophy" size={14} className="shrink-0" />
+            <span>{t('trophies')}</span>
           </button>
         </div>
       </div>
@@ -292,7 +299,7 @@ export function TournamentView({
       {errorMsg && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-md border border-crimson/60 bg-crimson/15 px-3 py-2 text-xs text-crimson"
+          className="flex items-center gap-2 rounded border-2 border-[#2a1d15] bg-[#fde9e9] px-3 py-2 text-xs font-semibold text-[#992323]"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
@@ -303,7 +310,7 @@ export function TournamentView({
 
       {/* SUB-TAB 1: Seasonal Leagues & Registration */}
       {subTab === 'leagues' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           {TOURNAMENTS.map((def) => {
             const registeredInstanceId = state.tournaments.registrations[def.id];
             const currentInstance =
@@ -342,44 +349,42 @@ export function TournamentView({
               <article
                 key={def.id}
                 className={cn(
-                  'flex flex-col justify-between rounded-md border bg-card p-4 space-y-4',
-                  playerNextMatch
-                    ? 'border-gold/70'
-                    : isRegistered
-                      ? 'border-teal/60'
-                      : 'border-border',
+                  KAIRO_CARD,
+                  'flex flex-col justify-between space-y-3.5 p-3.5 sm:p-4',
+                  playerNextMatch && 'ring-2 ring-[#ffbe2e] bg-[#fff9e2]',
+                  !playerNextMatch && isRegistered && 'ring-2 ring-[#148f82]',
                 )}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1.5">
+                  <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={cn(
-                          'rounded border px-2 py-0.5 font-[family-name:var(--font-game)] text-[11px] uppercase',
+                          'rounded-xs border px-2 py-0.5 font-game text-[11px] font-bold uppercase',
                           TIER_STYLES[def.tier],
                         )}
                       >
                         {def.tier}
                       </span>
-                      <span className="rounded border border-border bg-secondary px-2 py-0.5 font-[family-name:var(--font-game)] text-[11px] text-foreground tabular-nums">
+                      <span className="rounded-xs border border-[#2a1d15] bg-[#f6efd9] px-2 py-0.5 font-game text-[11px] font-bold tabular-nums text-[#2a1d15]">
                         {def.format} • {def.bracketSize} MCs
                       </span>
                       {currentInstance && (
-                        <span className="rounded border border-teal/50 bg-teal/15 px-2 py-0.5 font-[family-name:var(--font-game)] text-[11px] text-teal capitalize">
+                        <span className="rounded-xs border border-[#2a1d15] bg-[#12645a] px-2 py-0.5 font-game text-[11px] font-bold capitalize text-[#fffdf5]">
                           {currentInstance.status.replace(/_/g, ' ')} (Y{currentInstance.year})
                         </span>
                       )}
                     </div>
 
-                    <h3 className="font-[family-name:var(--font-pixel)] text-base text-foreground">
+                    <h3 className="font-[family-name:var(--font-pixel)] text-base font-bold text-[#2a1d15]">
                       {def.name}
                     </h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
+                    <p className="text-xs leading-relaxed text-[#5a452e]">
                       {def.description}
                     </p>
                   </div>
 
-                  <div className="shrink-0 rounded-md border border-border bg-secondary/50 p-2">
+                  <div className="shrink-0 rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-1.5 shadow-[inset_0_2px_0_rgba(255,255,255,0.65)]">
                     <TrophySprite
                       sprite={def.trophy.sprite}
                       scale={2}
@@ -389,38 +394,38 @@ export function TournamentView({
                 </div>
 
                 {/* Prize Pool & Gates */}
-                <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
-                  <div className="rounded border border-border bg-secondary/40 px-2.5 py-1.5">
-                    <div className="text-[11px] text-muted-foreground">Champion</div>
-                    <div className="font-[family-name:var(--font-game)] font-semibold text-gold">
+                <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums sm:grid-cols-4">
+                  <div className="rounded-xs border border-[#2a1d15] bg-[#f6efd9] px-2.5 py-1.5">
+                    <div className="text-[11px] text-[#5a452e]">Champion</div>
+                    <div className="font-game font-bold text-[#85450b]">
                       {formatPeso(def.prizes.champion)}
                     </div>
                   </div>
-                  <div className="rounded border border-border bg-secondary/40 px-2.5 py-1.5">
-                    <div className="text-[11px] text-muted-foreground">Entry Fee</div>
+                  <div className="rounded-xs border border-[#2a1d15] bg-[#f6efd9] px-2.5 py-1.5">
+                    <div className="text-[11px] text-[#5a452e]">Entry Fee</div>
                     <div
                       className={cn(
-                        'font-[family-name:var(--font-game)] font-semibold',
+                        'font-game font-bold',
                         state.finances.cash >= def.entryFee
-                          ? 'text-foreground'
-                          : 'text-crimson',
+                          ? 'text-[#2a1d15]'
+                          : 'text-[#992323]',
                       )}
                     >
                       {formatPeso(def.entryFee)}
                     </div>
                   </div>
-                  <div className="rounded border border-border bg-secondary/40 px-2.5 py-1.5">
-                    <div className="text-[11px] text-muted-foreground">Opens</div>
-                    <div className="font-[family-name:var(--font-game)] text-foreground">
+                  <div className="rounded-xs border border-[#2a1d15] bg-[#f6efd9] px-2.5 py-1.5">
+                    <div className="text-[11px] text-[#5a452e]">Opens</div>
+                    <div className="font-game font-bold text-[#2a1d15]">
                       {formatSchedule(def.opensOn.month, def.opensOn.week)}
                     </div>
                   </div>
-                  <div className="rounded border border-border bg-secondary/40 px-2.5 py-1.5">
-                    <div className="text-[11px] text-muted-foreground">Gates</div>
+                  <div className="rounded-xs border border-[#2a1d15] bg-[#f6efd9] px-2.5 py-1.5">
+                    <div className="text-[11px] text-[#5a452e]">Gates</div>
                     <div
                       className={cn(
-                        'font-[family-name:var(--font-game)]',
-                        fameMet ? 'text-teal' : 'text-warning',
+                        'font-game font-bold',
+                        fameMet ? 'text-[#0e5a50]' : 'text-[#85400c]',
                       )}
                     >
                       {def.minLabelFame}F / {def.minClout}C
@@ -429,12 +434,12 @@ export function TournamentView({
                 </div>
 
                 {/* Actions Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                  <div className="text-[11px] text-muted-foreground italic">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#d4bc8c] pt-2.5">
+                  <div className="text-[11px] italic text-[#5a452e]">
                     “{def.tagline}”
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {currentInstance && currentInstance.matches.length > 0 && (
                       <button
                         type="button"
@@ -442,9 +447,9 @@ export function TournamentView({
                           setSelectedInstanceId(currentInstance.id);
                           setSubTab('bracket');
                         }}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:border-gold hover:text-gold"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#2a1d15] bg-[#f6efd9] px-3 py-1.5 font-game text-xs font-bold text-[#2a1d15] shadow-[0_2px_0_#2a1d15] hover:bg-[#ffbe2e] active:translate-y-[1px]"
                       >
-                        <GitBranch className="h-3.5 w-3.5" />
+                        <PixelIcon name="battle" size={13} />
                         View Bracket
                       </button>
                     )}
@@ -455,23 +460,25 @@ export function TournamentView({
                         onClick={() =>
                           handlePlayTournamentMatch(currentInstance.id)
                         }
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/60 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-3.5 py-1.5 font-game text-xs font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] active:translate-y-[1px]"
                       >
-                        <Swords className="h-3.5 w-3.5" />
+                        <PixelIcon name="battle" size={14} />
                         Battle Now!
                       </button>
                     ) : canWithdraw && currentInstance ? (
                       <button
                         type="button"
                         onClick={() => handleWithdraw(currentInstance.id)}
-                        className="min-h-11 rounded border border-crimson/50 bg-crimson/15 px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-crimson hover:bg-crimson/25"
+                        className="min-h-11 rounded border-2 border-[#2a1d15] bg-[#fde9e9] px-3 py-1.5 font-game text-xs font-bold text-[#992323] shadow-[0_2px_0_#2a1d15] hover:bg-[#fbd5d5]"
                       >
                         Withdraw
                       </button>
                     ) : currentInstance?.status === 'completed' ? (
-                      <span className="text-xs text-muted-foreground">Next edition in Year {state.clock.date.year + 1}</span>
+                      <span className="text-xs font-medium text-[#5a452e]">
+                        Next edition in Year {state.clock.date.year + 1}
+                      </span>
                     ) : !fameMet ? (
-                      <span className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary/60 px-3 py-1.5 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5 rounded border border-[#715235] bg-[#e9dfca] px-3 py-1.5 text-xs font-semibold text-[#5a452e]">
                         <Lock className="h-3.5 w-3.5" />
                         Need {def.minLabelFame} Fame
                       </span>
@@ -493,9 +500,9 @@ export function TournamentView({
                                 ? `Need ${formatPeso(def.entryFee)}`
                                 : 'Register for this tournament'
                         }
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded border border-gold/50 bg-primary px-3.5 py-1.5 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-3.5 py-1.5 font-game text-xs font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        <Users className="h-3.5 w-3.5" />
+                        <PixelIcon name="crew" size={14} />
                         Register ({def.format})
                       </button>
                     ) : null}
@@ -509,15 +516,17 @@ export function TournamentView({
 
       {/* SUB-TAB 2: Interactive Knockout Bracket */}
       {subTab === 'bracket' && (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           {instancesList.length === 0 ? (
-            <div className="rounded-md border border-border bg-card p-8 text-center space-y-3">
-              <GitBranch className="mx-auto h-8 w-8 text-muted-foreground" />
+            <div className={cn(KAIRO_CARD, 'space-y-3 p-8 text-center')}>
+              <div className="mx-auto inline-flex size-12 items-center justify-center rounded border-2 border-[#2a1d15] bg-[#f6efd9]">
+                <PixelIcon name="battle" size={24} />
+              </div>
               <ListFeedback kind="empty">{t('noBrackets')}</ListFeedback>
               <button
                 type="button"
                 onClick={() => setSubTab('leagues')}
-                className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
+                className="min-h-11 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-4 py-2 font-game text-xs font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,0_2px_0_#2a1d15] hover:bg-[#ffc94d]"
               >
                 {t('browseLeagues')}
               </button>
@@ -527,11 +536,11 @@ export function TournamentView({
             activeDef && (
               <>
                 {/* Bracket Selector & Action Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className={cn(KAIRO_CARD, 'flex flex-wrap items-center justify-between gap-2.5 p-3')}>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <label
                       htmlFor="bracket-select"
-                      className="font-[family-name:var(--font-game)] text-xs text-muted-foreground"
+                      className="font-game text-xs font-bold text-[#5a452e]"
                     >
                       Tournament:
                     </label>
@@ -539,7 +548,7 @@ export function TournamentView({
                       id="bracket-select"
                       value={activeInstance.id}
                       onChange={(e) => setSelectedInstanceId(e.target.value)}
-                      className="rounded border border-border bg-secondary px-2.5 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground focus-visible:outline-2"
+                      className="min-h-11 max-w-full rounded border-2 border-[#2a1d15] bg-[#f6efd9] px-2.5 py-1.5 font-game text-xs font-bold text-[#2a1d15] focus-visible:outline-2"
                     >
                       {instancesList.map((inst) => {
                         const d = TOURNAMENTS_BY_ID[inst.defId];
@@ -552,7 +561,8 @@ export function TournamentView({
                       })}
                     </select>
 
-                    <span className="rounded border border-border bg-secondary px-2 py-1 text-xs text-muted-foreground tabular-nums">
+                    <span className="inline-flex items-center gap-1 rounded border border-[#2a1d15] bg-[#f6efd9] px-2 py-1 text-xs font-bold tabular-nums text-[#85450b]">
+                      <PixelIcon name="cash" size={13} />
                       Champion Prize: {formatPeso(activeDef.prizes.champion)}
                     </span>
                   </div>
@@ -563,22 +573,24 @@ export function TournamentView({
                       onClick={() =>
                         handlePlayTournamentMatch(activeInstance.id)
                       }
-                      className="inline-flex items-center gap-2 rounded border border-gold/60 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-4 py-2 font-game text-xs font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] active:translate-y-[1px]"
                     >
-                      <Swords className="h-4 w-4" />
+                      <PixelIcon name="battle" size={14} />
                       Battle Now ({BRACKET_ROUND_LABELS[activeNextMatch.round]})
                     </button>
                   )}
                 </div>
 
-                <ListBoundary error={t('brokenBracket')}><BracketTree
-                  instance={activeInstance}
-                  tournamentDef={activeDef}
-                  mcs={state.mcs}
-                  nextPlayerMatchId={activeNextMatch?.id}
-                  onPlayMatch={handlePlayTournamentMatch}
-                  onInspectResult={handleInspectMatchResult}
-                /></ListBoundary>
+                <ListBoundary error={t('brokenBracket')}>
+                  <BracketTree
+                    instance={activeInstance}
+                    tournamentDef={activeDef}
+                    mcs={state.mcs}
+                    nextPlayerMatchId={activeNextMatch?.id}
+                    onPlayMatch={handlePlayTournamentMatch}
+                    onInspectResult={handleInspectMatchResult}
+                  />
+                </ListBoundary>
               </>
             )
           )}
@@ -590,20 +602,20 @@ export function TournamentView({
 
       {/* SUB-TAB 3: Trophy Room & Hall of Fame */}
       {subTab === 'trophies' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Trophy Shelf */}
           <section
             aria-label="Trophy Shelf"
-            className="rounded-md border border-border bg-card p-4 sm:p-5 space-y-4"
+            className={cn(KAIRO_CARD, 'space-y-3.5 p-3.5 sm:p-5')}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Award className="h-5 w-5 text-gold" />
-                <h3 className="font-[family-name:var(--font-pixel)] text-base text-gold">
+                <PixelIcon name="trophy" size={18} />
+                <h3 className="font-[family-name:var(--font-pixel)] text-base font-bold text-[#85450b]">
                   TROPHY SHELF
                 </h3>
               </div>
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span className="rounded border border-[#2a1d15] bg-[#f6efd9] px-2 py-0.5 text-xs font-bold tabular-nums text-[#5a452e]">
                 {state.tournaments.trophies.length} total earned
               </span>
             </div>
@@ -611,7 +623,7 @@ export function TournamentView({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {TOURNAMENTS.map((def) => {
                 const earnedList = state.tournaments.trophies.filter(
-                  (t) => t.tournamentDefId === def.id,
+                  (tr) => tr.tournamentDefId === def.id,
                 );
                 const unlocked = earnedList.length > 0;
                 const latestWin = earnedList[earnedList.length - 1];
@@ -625,10 +637,10 @@ export function TournamentView({
                   <div
                     key={def.id}
                     className={cn(
-                      'flex flex-col items-center rounded-md border p-4 text-center space-y-2.5',
+                      'flex flex-col items-center space-y-2 rounded border-2 border-[#2a1d15] p-3.5 text-center shadow-[inset_0_2px_0_rgba(255,255,255,0.7),0_2px_0_#2a1d15]',
                       unlocked
-                        ? 'border-gold/60 bg-gold/10'
-                        : 'border-border bg-secondary/35',
+                        ? 'bg-[#fff7d6] ring-2 ring-[#ffbe2e]'
+                        : 'bg-[#f6efd9]',
                     )}
                   >
                     <TrophySprite
@@ -639,13 +651,13 @@ export function TournamentView({
                     <div className="space-y-1">
                       <div
                         className={cn(
-                          'font-[family-name:var(--font-game)] text-sm font-semibold',
-                          unlocked ? 'text-gold' : 'text-muted-foreground',
+                          'font-game text-sm font-bold',
+                          unlocked ? 'text-[#85450b]' : 'text-[#5a452e]',
                         )}
                       >
                         {def.trophy.name}
                       </div>
-                      <p className="text-[11px] text-muted-foreground leading-snug">
+                      <p className="text-[11px] leading-snug text-[#5a452e]">
                         {unlocked
                           ? def.trophy.description
                           : `Win ${def.name} to unlock.`}
@@ -653,11 +665,11 @@ export function TournamentView({
                     </div>
 
                     {unlocked && latestWin && (
-                      <div className="w-full border-t border-border/70 pt-2 text-[11px] tabular-nums">
-                        <div className="font-semibold text-teal">
+                      <div className="w-full border-t border-[#d4bc8c] pt-2 text-[11px] tabular-nums">
+                        <div className="font-bold text-[#0e5a50]">
                           {champNames}
                         </div>
-                        <div className="text-muted-foreground">
+                        <div className="text-[#5a452e]">
                           Year {latestWin.year}
                           {earnedList.length > 1
                             ? ` • ${earnedList.length}x Won`
@@ -674,21 +686,21 @@ export function TournamentView({
           {/* Hall of Fame */}
           <section
             aria-label="Hall of Fame"
-            className="rounded-md border border-border bg-card p-4 sm:p-5 space-y-3"
+            className={cn(KAIRO_CARD, 'space-y-3 p-3.5 sm:p-5')}
           >
             <div className="flex items-center gap-2">
-              <Crown className="h-4 w-4 text-gold" />
-              <h3 className="font-[family-name:var(--font-pixel)] text-base text-foreground">
+              <PixelIcon name="star" size={16} />
+              <h3 className="font-[family-name:var(--font-pixel)] text-base font-bold text-[#2a1d15]">
                 HALL OF FAME
               </h3>
             </div>
 
             {completedInstances.length === 0 ? (
-              <div className="rounded-md border border-border bg-secondary/35 p-5 text-center text-sm text-muted-foreground">
+              <div className="rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-5 text-center text-sm text-[#5a452e]">
                 No completed tournaments recorded yet. Crown your first champion to enter the Hall of Fame.
               </div>
             ) : (
-              <div className="divide-y divide-border rounded-md border border-border">
+              <div className="divide-y divide-[#d4bc8c] overflow-hidden rounded border-2 border-[#2a1d15]">
                 {completedInstances.map((inst) => {
                   const def = TOURNAMENTS_BY_ID[inst.defId];
                   const champ = inst.entrants.find(
@@ -710,7 +722,7 @@ export function TournamentView({
                   return (
                     <div
                       key={inst.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 bg-[#fffdf5] px-3.5 py-3"
                     >
                       <div className="flex items-center gap-3">
                         {def && (
@@ -721,17 +733,17 @@ export function TournamentView({
                           />
                         )}
                         <div className="space-y-0.5">
-                          <div className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
+                          <div className="font-game text-sm font-bold text-[#2a1d15]">
                             {def?.name ?? inst.defId}{' '}
-                            <span className="text-muted-foreground tabular-nums">
+                            <span className="font-normal tabular-nums text-[#5a452e]">
                               (Year {inst.year})
                             </span>
                           </div>
-                          <div className="text-xs text-muted-foreground">
+                          <div className="text-xs text-[#5a452e]">
                             Champion:{' '}
                             <strong
                               className={
-                                champ?.isPlayer ? 'text-teal' : 'text-gold'
+                                champ?.isPlayer ? 'text-[#0e5a50]' : 'text-[#85450b]'
                               }
                             >
                               {champ?.displayName ?? 'Unknown'}
@@ -752,7 +764,7 @@ export function TournamentView({
                           setSelectedInstanceId(inst.id);
                           setSubTab('bracket');
                         }}
-                        className="rounded border border-border bg-secondary px-3 py-1.5 font-[family-name:var(--font-game)] text-xs text-foreground hover:border-gold hover:text-gold"
+                        className="min-h-11 rounded border-2 border-[#2a1d15] bg-[#f6efd9] px-3 py-1.5 font-game text-xs font-bold text-[#2a1d15] shadow-[0_2px_0_#2a1d15] hover:bg-[#ffbe2e]"
                       >
                         Bracket Archive
                       </button>
@@ -777,7 +789,10 @@ export function TournamentView({
             <>
               <Button variant="outline" onClick={closeRegistration}>Cancel</Button>
               <Button
-                disabled={pickedMcIds.length !== (registerModalDef.format === '2v2' ? 2 : 1) || state.finances.cash < registerModalDef.entryFee}
+                disabled={
+                  pickedMcIds.length !== (registerModalDef.format === '2v2' ? 2 : 1) ||
+                  state.finances.cash < registerModalDef.entryFee
+                }
                 onClick={handleConfirmRegister}
               >
                 Confirm Entry
@@ -786,10 +801,14 @@ export function TournamentView({
           }
         >
           <div className="space-y-3">
-            {errorMsg && <p role="alert" className="rounded border border-crimson/60 bg-crimson/10 p-3 text-sm">{errorMsg}</p>}
+            {errorMsg && (
+              <p role="alert" className="rounded border-2 border-[#2a1d15] bg-[#fde9e9] p-3 text-sm font-semibold text-[#992323]">
+                {errorMsg}
+              </p>
+            )}
 
             {rosterMcs.length === 0 ? (
-              <div className="rounded border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
+              <div className="rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-4 text-xs text-[#5a452e]">
                 No MCs on your roster.
               </div>
             ) : (
@@ -797,7 +816,6 @@ export function TournamentView({
                 {rosterMcs.map((mc) => {
                   const healthy = mc.restWeeks === 0;
                   const picked = pickedMcIds.includes(mc.id);
-
                   return (
                     <button
                       key={mc.id}
@@ -808,10 +826,10 @@ export function TournamentView({
                         toggleRegisterMc(mc.id, registerModalDef.format)
                       }
                       className={cn(
-                        'flex items-center gap-3 rounded-md border p-2.5 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed',
+                        'flex items-center gap-3 rounded border-2 border-[#2a1d15] p-2.5 text-left transition-colors shadow-[0_2px_0_#2a1d15] disabled:cursor-not-allowed disabled:opacity-45',
                         picked
-                          ? 'border-teal bg-teal/15'
-                          : 'border-border bg-secondary/40 hover:border-teal/60',
+                          ? 'bg-[#e0f3ec] ring-2 ring-[#148f82]'
+                          : 'bg-[#f6efd9] hover:bg-[#fff3d1]',
                       )}
                     >
                       <McSprite
@@ -821,16 +839,16 @@ export function TournamentView({
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
+                          <span className="truncate font-game text-sm font-bold text-[#2a1d15]">
                             {mc.stageName}
                           </span>
-                          {picked && <Check className="h-4 w-4 text-teal" />}
+                          {picked && <Check className="h-4 w-4 text-[#0e5a50]" />}
                         </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                        <div className="text-[11px] font-medium tabular-nums text-[#5a452e]">
                           OVR {getMcOverall(mc, state)} · Clout {getEffectiveHidden(mc, state).clout}
                         </div>
                         {!healthy && (
-                          <div className="text-[11px] text-warning">
+                          <div className="text-[11px] font-semibold text-[#85400c]">
                             Resting ({mc.restWeeks}w)
                           </div>
                         )}
@@ -840,7 +858,6 @@ export function TournamentView({
                 })}
               </div>
             )}
-
           </div>
         </Modal>
       )}

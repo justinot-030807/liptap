@@ -1,4 +1,3 @@
-import { MapPin, Sparkles } from 'lucide-react';
 import { STARTER_MCS } from '@/data/starterMcs';
 import { TRAITS } from '@/data/traits';
 import { CORE_STAT_KEYS, type MCTemplate } from '@/types/game';
@@ -6,6 +5,7 @@ import { formatPeso } from '@/lib/utils';
 import { audioEngine } from '@/audio';
 import { McPortrait } from '@/sprites/McPortrait';
 import { McSprite } from '@/sprites/McSprite';
+import { PixelIcon } from '@/sprites/PixelIcon';
 import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
 import { ARCHETYPE_LABELS, STAT_META } from '@/components/ui/gameLabels';
@@ -21,7 +21,7 @@ export default function StarterPicker({ selectedId, onSelect }: {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 min-[390px]:grid-cols-4" role="group" aria-labelledby="starter-heading">
+      <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4" role="group" aria-labelledby="starter-heading">
         {STARTER_MCS.map((mc) => {
           const active = mc.id === selectedStarter.id;
           return (
@@ -34,20 +34,25 @@ export default function StarterPicker({ selectedId, onSelect }: {
                 audioEngine.playSfx('click');
                 onSelect({ id: mc.id, stageName: mc.stageName });
               }}
-              className={`flex min-w-0 flex-col items-center gap-1 rounded-md border p-2 text-center transition-colors cursor-pointer ${
+              className={`game-key relative flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-[6px] border-2 border-ink p-2 text-center ${
                 active
-                  ? 'border-gold bg-secondary shadow-sm'
-                  : 'border-border bg-background/50 hover:border-gold/50 hover:bg-secondary/50'
+                  ? 'bg-[#fff3d1] shadow-[inset_0_2px_0_rgba(255,255,255,0.8),inset_0_-3px_0_#ffbe2e,0_3px_0_var(--ink)]'
+                  : 'kairo-btn-outline'
               }`}
             >
-              <div className="flex h-14 items-end justify-center">
-                <McPortrait appearance={mc.appearance} anim={active ? 'hype' : 'idle'} />
+              {active && (
+                <span className="absolute right-1 top-1" aria-hidden="true">
+                  <PixelIcon name="star" size={14} />
+                </span>
+              )}
+              <div className="flex h-12 items-end justify-center">
+                <McPortrait mcId={mc.id} appearance={mc.appearance} anim={active ? 'hype' : 'idle'} />
               </div>
-              <div>
-                <div className="font-[family-name:var(--font-game)] text-sm font-bold text-foreground leading-tight">
+              <div className="min-w-0 max-w-full">
+                <div className="truncate font-game text-xs font-bold leading-tight text-foreground sm:text-sm">
                   {mc.stageName}
                 </div>
-                <div className="text-[11px] text-muted-foreground">
+                <div className="truncate text-[11px] font-medium text-muted-foreground">
                   {ARCHETYPE_LABELS[mc.archetype]}
                 </div>
               </div>
@@ -56,30 +61,27 @@ export default function StarterPicker({ selectedId, onSelect }: {
         })}
       </div>
 
-      <div className="rounded-md border border-border bg-card px-3 py-3 sm:px-4">
+      <div className="rounded-[6px] border-2 border-ink bg-muted p-3 shadow-[inset_0_2px_0_rgba(255,255,255,0.6),0_2px_0_var(--ink)]">
         <div className="flex items-start gap-3">
           <div className="starter-preview">
-            <McPortrait appearance={selectedStarter.appearance} />
+            <McPortrait mcId={selectedStarter.id} appearance={selectedStarter.appearance} />
             <McSprite appearance={selectedStarter.appearance} anim="hype" scale={3} shadow />
           </div>
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-[family-name:var(--font-pixel)] text-base text-gold">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h4 className="font-pixel text-sm font-bold text-gold sm:text-base">
                 {selectedStarter.stageName}
-              </h3>
+              </h4>
               <Badge variant="teal">OVR {starterOvr}</Badge>
-              <Badge variant="outline">{ARCHETYPE_LABELS[selectedStarter.archetype]}</Badge>
+              <Badge variant="sky">{ARCHETYPE_LABELS[selectedStarter.archetype]}</Badge>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span>{selectedStarter.name}</span>
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5 text-teal" />
-                {selectedStarter.hometown}
-              </span>
-              <span className="tabular-nums">Salary {formatPeso(selectedStarter.askingSalary)}/wk</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">{selectedStarter.name}</span>
+              <span>{selectedStarter.hometown}</span>
+              <span className="tabular-nums">{formatPeso(selectedStarter.askingSalary)}/wk</span>
             </div>
-            <p className="text-sm leading-relaxed text-foreground">{selectedStarter.bio}</p>
-            <div className="flex flex-wrap gap-1.5">
+            <p className="text-xs leading-relaxed text-foreground sm:text-sm">{selectedStarter.bio}</p>
+            <div className="flex flex-wrap gap-1">
               {selectedStarter.traits.map((tid) => {
                 const trait = TRAITS[tid];
                 if (!trait) return null;
@@ -88,7 +90,7 @@ export default function StarterPicker({ selectedId, onSelect }: {
                     key={tid}
                     variant={trait.polarity === 'positive' ? 'gold' : 'crimson'}
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <PixelIcon name={trait.polarity === 'positive' ? 'star' : 'flame'} size={12} />
                     {trait.name}
                   </Badge>
                 );
@@ -97,37 +99,35 @@ export default function StarterPicker({ selectedId, onSelect }: {
           </div>
         </div>
 
-        <details className="mt-3 border-t border-border pt-2">
-          <summary className="cursor-pointer text-sm text-teal">Stats and signature bar</summary>
-          <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
-            {CORE_STAT_KEYS.map((key) => (
-              <div key={key} className="space-y-1">
-                <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-[family-name:var(--font-game)] text-muted-foreground">
-                    {STAT_META[key].label}
-                  </span>
-                  <span>
-                    <strong className="text-foreground">{selectedStarter.stats[key]}</strong>
-                    <span className="text-muted-foreground">/{selectedStarter.potential[key]}</span>
-                  </span>
-                </div>
-                <Progress
-                  value={selectedStarter.stats[key]}
-                  aria-label={STAT_META[key].label}
-                  ceilingValue={selectedStarter.potential[key]}
-                  tone="gold"
-                  heightClass="h-1.5"
-                />
+        {/* Compact stat preview */}
+        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t-2 border-border/50 pt-2.5 sm:grid-cols-3">
+          {CORE_STAT_KEYS.map((key) => (
+            <div key={key} className="space-y-0.5">
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="font-game font-bold text-foreground">
+                  {STAT_META[key].label}
+                </span>
+                <span>
+                  <strong className="text-foreground">{selectedStarter.stats[key]}</strong>
+                  <span className="text-muted-foreground">/{selectedStarter.potential[key]}</span>
+                </span>
               </div>
-            ))}
-          </div>
+              <Progress
+                value={selectedStarter.stats[key]}
+                aria-label={STAT_META[key].label}
+                ceilingValue={selectedStarter.potential[key]}
+                tone="gold"
+                heightClass="h-2"
+              />
+            </div>
+          ))}
+        </div>
 
-          {selectedStarter.signatureLines[0] && (
-            <blockquote className="mt-3 rounded border border-border/80 bg-background/70 px-3 py-2 text-sm italic text-foreground">
-              “{selectedStarter.signatureLines[0]}”
-            </blockquote>
-          )}
-        </details>
+        {selectedStarter.signatureLines[0] && (
+          <blockquote className="mt-2.5 rounded-[5px] border-2 border-border bg-card px-2.5 py-1.5 text-xs italic text-foreground">
+            “{selectedStarter.signatureLines[0]}”
+          </blockquote>
+        )}
       </div>
     </>
   );

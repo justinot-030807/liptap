@@ -1,67 +1,106 @@
-/* Warm paint, bamboo, and jeepney enamel. Venue art owns its local lighting. */
+/* Sunny Pinoy FlipTop barangay meets glossy Kairosoft toy-box pixel UI.
+ * All foreground/background fills hold >= 4.5:1 WCAG AA contrast; bright jewel
+ * shades serve as top bevel caps, borders, and pixel-icon accents. */
 :root {
   font-size: var(--interface-text-size, 100%);
   color-scheme: light;
-  --radius: 0.5rem;
-  --background: #f8e7b8;
-  --foreground: #33251b;
-  --card: #fff9e9;
+  --radius: 0.375rem;
+
+  /* Sunny Pinoy exterior sky */
+  --sky-top: #8ad3f5;
+  --sky-bottom: #cbeeff;
+
+  /* Surfaces & outlines */
+  --ink: #2a1d15;
+  --frame: #2a1d15;
+  --cream: #fffdf5;
+  --background: #f6efd9;
+  --foreground: #2a1d15;
+  --card: #fffdf5;
   --card-foreground: var(--foreground);
-  --popover: #fff9e9;
+  --popover: #fffdf5;
   --popover-foreground: var(--foreground);
-  --primary: #ffc052;
-  --primary-foreground: #3a260f;
-  --secondary: #f6dfaa;
+  --secondary: #ede1c2;
   --secondary-foreground: var(--foreground);
-  --muted: #f6e9cf;
-  --muted-foreground: #695338;
-  --accent: #f5d388;
-  --accent-foreground: var(--foreground);
-  --destructive: #a8322e;
-  --destructive-foreground: #fff9e9;
-  --border: #c5a16c;
-  --input: #a38154;
-  --ring: #006257;
+  --muted: #f6efd9;
+  --muted-foreground: #5b4631;
+  --accent: #ffd86b;
+  --accent-foreground: var(--ink);
+  --border: #b8986b;
+  --input: #2a1d15;
+  --ring: #0e6e63;
 
-  --gold: #88460e;
-  --crimson: #a8322e;
-  --teal: #12645a;
-  --cream: #fff9e9;
-  --ink: #33251b;
-  --hype-a: #167c65;
-  --hype-b: #af422d;
-  --success: #38652f;
-  --warning: #8d4611;
+  /* Primary Gold / Amber */
+  --primary: #ffbe2e;
+  --primary-bright: #ffd35c;
+  --primary-bevel: #c9830c;
+  --primary-foreground: #2a1d15;
+  --gold: #824505;
+  --gold-soft: #fff3d1;
 
-  --enamel: #12645a;
-  --enamel-light: #d8f0dc;
-  --frame: #715235;
+  /* Jeepney Teal */
+  --teal: #0e6e63;
+  --teal-bright: #148f82;
+  --teal-bevel: #0b5b52;
+  --teal-soft: #d7f2ec;
+
+  /* Kairosoft Sky Blue */
+  --sky: #1872a6;
+  --sky-bright: #38a1db;
+  --sky-bevel: #125075;
+  --sky-soft: #e3f4fc;
+
+  /* Kairosoft Emerald */
+  --emerald: #1d7530;
+  --emerald-bright: #3cb858;
+  --emerald-bevel: #134f20;
+  --emerald-soft: #e4f7e8;
+
+  /* Coral Crimson */
+  --crimson: #c42b2b;
+  --crimson-bright: #e64545;
+  --crimson-bevel: #9e2020;
+  --crimson-soft: #fde8e8;
+  --destructive: var(--crimson);
+  --destructive-foreground: var(--cream);
+
+  /* Semantic aliases */
+  --hype-a: #0e6e63;
+  --hype-b: #c42b2b;
+  --success: #1d7530;
+  --warning: #824505;
+
+  /* Studio & enamel helpers */
+  --enamel: var(--teal);
+  --enamel-light: var(--teal-soft);
   --wood: #e9b970;
   --wood-light: #f4cc8a;
   --wood-seam: #be884d;
 
-  --chart-1: #a6531c;
-  --chart-2: #167c65;
-  --chart-3: #b84735;
-  --chart-4: #655062;
-  --chart-5: #496e30;
+  /* Charts */
+  --chart-1: #c9830c;
+  --chart-2: #0e6e63;
+  --chart-3: #c42b2b;
+  --chart-4: #1872a6;
+  --chart-5: #1d7530;
 
-  --sidebar: #e5f3de;
-  --sidebar-foreground: #17372b;
-  --sidebar-primary: var(--enamel);
+  /* Dock / sidebar compatibility */
+  --sidebar: #f6efd9;
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--teal);
   --sidebar-primary-foreground: var(--cream);
-  --sidebar-accent: #cae9ce;
-  --sidebar-accent-foreground: #17372b;
-  --sidebar-border: #98b69b;
-  --sidebar-ring: var(--enamel);
+  --sidebar-accent: #fff3d1;
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--ink);
+  --sidebar-ring: var(--teal);
 }
 
 @theme inline {
-  --font-sans: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
-  /* Pixel display face for titles, HUD labels, popups. */
-  --font-pixel: 'Silkscreen', 'Pixelify Sans', monospace;
-  /* Pixel-ish but readable at small sizes: stat numbers, names, buttons. */
-  --font-game: 'Pixelify Sans', 'Silkscreen', ui-sans-serif, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif;
+  /* Pixel display face for the logo, title badge, and short arcade callouts. */
+  --font-pixel: 'Silkscreen', monospace;
+  /* High-legibility UI face for HUD digits, buttons, badges, speed controls, and names. */
+  --font-game: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif;
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.25rem;
   --text-sm: 0.9375rem;
@@ -95,6 +134,8 @@
   --color-gold: var(--gold);
   --color-crimson: var(--crimson);
   --color-teal: var(--teal);
+  --color-sky: var(--sky);
+  --color-emerald: var(--emerald);
   --color-cream: var(--cream);
   --color-ink: var(--ink);
   --color-hype-a: var(--hype-a);

@@ -2,10 +2,11 @@ import type { Locator, Page } from '@playwright/test';
 import { DEFAULT_STARTER } from '../../src/data/defaultStarter';
 import { slotKey } from '../../src/engine/saveKeys';
 import type { SaveFile, SaveSlotId } from '../../src/types/game';
-import { expect } from './fixtures';
+import { expect, getPendingImageUrls, getPendingRequestUrls } from './fixtures';
 
 export const starter = DEFAULT_STARTER.stageName;
 type AdvanceTime = (milliseconds: number) => Promise<void>;
+const virtualClockPages = new WeakSet<Page>();
 
 export function heading(page: Page, name: string) {
   return page.getByRole('heading', { name, exact: true });
@@ -22,6 +23,39 @@ export async function expectScreen(page: Page, marker: Locator, name: string) {
   expect(scrollWidth, `${name} fits within ${width}px`).toBeLessThanOrEqual(width);
 }
 
+export async function expectFitsViewportHeight(page: Page, name: string) {
+  const { scrollHeight, height } = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    height: window.innerHeight,
+  }));
+  expect(height, `${name} uses the configured CSS viewport height`).toBe(page.viewportSize()?.height);
+  expect(scrollHeight, `${name} fits within ${height}px height`).toBeLessThanOrEqual(height);
+}
+
+export async function expectWithinViewport(control: Locator, name: string) {
+  const viewport = control.page().viewportSize();
+  expect(viewport, `${name} has a configured viewport`).not.toBeNull();
+  await expect(control, `${name} is visible`).toBeVisible();
+  const box = await control.boundingBox();
+  expect(box, `${name} has layout bounds`).not.toBeNull();
+  expect(box!.y, `${name} top edge is inside viewport`).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height, `${name} bottom edge is inside viewport`).toBeLessThanOrEqual(viewport!.height);
+  expect(box!.x, `${name} left edge is inside viewport`).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width, `${name} right edge is inside viewport`).toBeLessThanOrEqual(viewport!.width);
+  const clipped = await control.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      if (!/(auto|scroll|hidden|clip)/.test(style.overflowY)) continue;
+      const parentRect = parent.getBoundingClientRect();
+      if (parentRect.height <= 0) continue;
+      if (rect.top < parentRect.top - 0.5 || rect.bottom > parentRect.bottom + 0.5) return true;
+    }
+    return false;
+  });
+  expect(clipped, `${name} is not clipped by an ancestor scroll container`).toBe(false);
+}
+
 export async function activate(control: Locator) {
   const touch = await control.page().evaluate(() => matchMedia('(pointer: coarse)').matches);
   if (touch) {
@@ -35,14 +69,65 @@ export async function activate(control: Locator) {
   }
 }
 
+async function flushMacrotasks(page: Page, turns = 2) {
+  // MessageChannel is not faked by `page.clock`, so React passive effects and image `onload`
+  // handlers can flush without stalling on a paused virtual clock.
+  await page.evaluate(async (count) => {
+    for (let i = 0; i < count; i += 1) {
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve();
+        channel.port2.postMessage(null);
+      });
+    }
+  }, turns);
+}
+
+async function flushAnimationFrames(page: Page) {
+  if (virtualClockPages.has(page)) {
+    // Tick virtual time across two 16ms frames so `StudioFloor`'s queued rAF redraw runs.
+    await page.clock.runFor(20);
+    await page.clock.runFor(20);
+    return;
+  }
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
+export async function waitForVisualAssets(page: Page) {
+  for (let pass = 0; pass < 3; pass += 1) {
+    await flushMacrotasks(page, 2);
+    await expect.poll(() => getPendingRequestUrls(page), {
+      message: 'In-flight asset requests finish before screenshot',
+      timeout: 15_000,
+      intervals: [25, 50, 100],
+    }).toEqual([]);
+    await expect.poll(() => getPendingImageUrls(page), {
+      message: 'Detached canvas `new Image()` loads finish before screenshot',
+      timeout: 15_000,
+      intervals: [25, 50, 100],
+    }).toEqual([]);
+    await flushMacrotasks(page, 2);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      const images = [...document.images].filter((image) => image.loading !== 'lazy' && (image.currentSrc || image.src));
+      await Promise.all(images.map((image) => image.decode()));
+    });
+    if (getPendingRequestUrls(page).length === 0 && (await getPendingImageUrls(page)).length === 0) break;
+  }
+  await flushAnimationFrames(page);
+  await flushMacrotasks(page, 1);
+  await page.evaluate(async () => {
+    const images = [...document.images].filter((image) => image.loading !== 'lazy' && (image.currentSrc || image.src));
+    await Promise.all(images.map((image) => image.decode()));
+  });
+}
+
 export async function screenshot(page: Page, name: string) {
   await page.mouse.move(0, 0);
-  await page.evaluate(async () => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    await document.fonts.ready;
-    await Promise.all([...document.images].filter((image) => image.loading !== 'lazy' && image.currentSrc)
-      .map((image) => image.decode()));
-  });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await waitForVisualAssets(page);
   await expect(page).toHaveScreenshot(`${name}.png`);
 }
 
@@ -56,6 +141,7 @@ export async function openFastSim(page: Page) {
   await openTitle(page, './?e2e');
   const time = Date.parse('2026-01-01T00:00:00Z');
   await page.clock.install({ time });
+  virtualClockPages.add(page);
   await page.clock.pauseAt(time + 1_000);
   return async (milliseconds: number) => {
     expect(new URL(page.url()).searchParams.has('e2e'), 'Fast simulation requires ?e2e').toBe(true);
@@ -63,10 +149,39 @@ export async function openFastSim(page: Page) {
   };
 }
 
+export async function openNewCareer(page: Page) {
+  const launch = page.getByRole('button', { name: `Launch label with ${starter}`, exact: true });
+  if (!(await launch.isVisible())) {
+    await activate(page.getByRole('button', { name: 'New Career', exact: true }));
+  }
+  const dialog = page.getByRole('dialog', { name: 'New Career' });
+  await expectScreen(page, dialog, 'New Career');
+  await expect(page.getByLabel('Manager name', { exact: true })).toBeVisible();
+  return dialog;
+}
+
+export async function openContinue(page: Page, minSaves = 1) {
+  const button = page.getByRole('button', { name: /^Continue \(\d+\)$/ });
+  await expect(button, 'Continue button is displayed').toBeVisible();
+  await expect.poll(async () => {
+    const text = (await button.textContent())?.trim() ?? '';
+    const match = text.match(/^Continue \((\d+)\)$/);
+    return match ? Number(match[1]) : -1;
+  }, { message: `Continue lists at least ${minSaves} saved career(s)` }).toBeGreaterThanOrEqual(minSaves);
+  await activate(button);
+  const dialog = page.getByRole('dialog', { name: 'Saved Careers', exact: true });
+  await expectScreen(page, dialog, 'Saved Careers');
+  await expect(heading(page, 'Saved Careers')).toBeVisible();
+  return dialog;
+}
+
 export async function launchCareer(page: Page) {
+  await openNewCareer(page);
   await activate(page.getByRole('button', { name: `Launch label with ${starter}`, exact: true }));
   await expectScreen(page, heading(page, 'Studio Floor'), 'Studio');
-  await activate(page.getByRole('button', { name: 'Skip guide', exact: true }));
+  const skip = page.getByRole('button', { name: 'Skip guide', exact: true });
+  await activate(skip);
+  await expect(skip).toBeHidden();
 }
 
 export async function openTab(page: Page, button: RegExp, title: string) {

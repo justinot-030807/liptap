@@ -15,12 +15,48 @@ import type {
 
 export type McAnimState = 'idle' | 'walk' | 'train' | 'rap' | 'choke' | 'hype';
 
+/** 4-way isometric facing direction (`se`/`sw` front 3/4, `ne`/`nw` back 3/4). */
+export type IsoDir = 'se' | 'sw' | 'ne' | 'nw';
+
+/** Canonical 16x16 pixel HUD icon keys matching `public/assets/art/icons/<name>.png`. */
+export type PixelIconName =
+  | 'cash'
+  | 'fame'
+  | 'calendar'
+  | 'play'
+  | 'fast'
+  | 'pause'
+  | 'studio'
+  | 'crew'
+  | 'battle'
+  | 'trophy'
+  | 'log'
+  | 'build'
+  | 'expand'
+  | 'staff'
+  | 'combos'
+  | 'menu'
+  | 'settings'
+  | 'bell'
+  | 'save'
+  | 'sound_on'
+  | 'sound_off'
+  | 'mic'
+  | 'flame'
+  | 'star';
+
 export interface McSpriteProps {
   appearance: Appearance;
   anim?: McAnimState;
   /** Integer pixel scale factor (e.g. 2, 3, 4). */
   scale?: number;
   facing?: 'left' | 'right';
+  /** Isometric 4-way facing direction; overrides `facing` when supplied. */
+  dir?: IsoDir;
+  /** Optional MC template/instance id used by `McPortrait` for shipped portrait art. */
+  mcId?: string;
+  /** Render a grounded translucent pixel-ellipse shadow under the feet. */
+  shadow?: boolean;
   /** Current studio station when `anim === 'train'`. */
   station?: StationType;
   className?: string;

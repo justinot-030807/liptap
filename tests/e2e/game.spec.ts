@@ -1,14 +1,18 @@
-import { JUDGES } from '../../src/data/battle';
+import { JUDGES, TACTIC_LIST } from '../../src/data/battle';
 import { formatPeso } from '../../src/lib/utils';
 import { expect, test } from './fixtures';
 import {
   activate,
   enterStage,
+  expectFitsViewportHeight,
   expectScreen,
+  expectWithinViewport,
   finishDrill,
   heading,
   launchCareer,
+  openContinue,
   openFastSim,
+  openNewCareer,
   openTab,
   openTitle,
   playBattle,
@@ -21,17 +25,22 @@ import {
 
 test('title shows a new-career form', async ({ page }) => {
   await openTitle(page);
-  const launch = page.getByRole('button', { name: `Launch label with ${starter}`, exact: true });
-  await expect(launch).toBeEnabled();
-  await launch.scrollIntoViewIfNeeded();
-  const picker = page.getByRole('button', { name: new RegExp(starter), pressed: true });
-  await expectScreen(page, picker, 'Title with starter picker');
+  await expectFitsViewportHeight(page, 'Title');
+  await expectWithinViewport(page.getByRole('button', { name: 'New Career', exact: true }), 'New Career');
+  await expectWithinViewport(page.getByRole('button', { name: 'Continue (0)', exact: true }), 'Continue (0)');
   await screenshot(page, 'title');
+
+  const dialog = await openNewCareer(page);
+  const launch = dialog.getByRole('button', { name: `Launch label with ${starter}`, exact: true });
+  await expect(launch).toBeEnabled();
+  const picker = dialog.getByRole('button', { name: new RegExp(starter), pressed: true });
+  await expect(picker, 'Default starter picker button is selected').toBeVisible();
 });
 
 test('completing a studio drill increases the roster Bars stat', async ({ page }) => {
   const advanceTime = await openFastSim(page);
   await launchCareer(page);
+  await expectFitsViewportHeight(page, 'Studio');
   await screenshot(page, 'studio');
 
   const openRoster = () => openTab(page, /\bRoster\b/, 'Your crew');
@@ -56,6 +65,16 @@ test('a showcase plays all three rounds and awards the scorecard purse and fame'
   await openTab(page, /\bBattles?\b/, 'Showcase Matchmaking');
   await activate(page.getByRole('button', { name: 'Book & Prepare', exact: true }));
   const stage = await enterStage(page);
+  await expectFitsViewportHeight(page, 'Battle Stage');
+  const soloTactics = TACTIC_LIST.filter((tactic) => !tactic.teamOnly);
+  expect(soloTactics, 'Six solo tactics exist').toHaveLength(6);
+  for (const tactic of soloTactics) {
+    await expectWithinViewport(
+      stage.getByRole('button', { name: new RegExp(`^${tactic.name}\\b`) }),
+      `Tactic ${tactic.name}`,
+    );
+  }
+  await expect(stage.getByRole('img', { name: 'Host', exact: true })).toBeVisible();
   await screenshot(page, 'battle-stage');
 
   await playBattle(stage, async () => {
@@ -96,6 +115,7 @@ test('the Rookie Cypher Open winner earns a trophy through the finals', async ({
   const advanceTime = await openFastSim(page);
   // The manager name participates in the career seed. This career wins with
   // Lodi's Wordplay Scheme after one Multis Notebook drill.
+  await openNewCareer(page);
   await page.getByLabel('Manager name', { exact: true }).fill('Echo');
   await launchCareer(page);
   await startDrill(page);
@@ -152,12 +172,13 @@ test('reloading and continuing restores the whole manual save state', async ({ p
 
   await page.clock.resume();
   await page.reload();
-  await expectScreen(page, heading(page, 'Saved Careers'), 'Continue');
+  await expectScreen(page, heading(page, 'LIPTAP'), 'Reloaded Title');
   const autosave = (await readSave(page, 'auto')).state;
   expect(autosave.clock.totalTicks).toBeGreaterThan(before.clock.totalTicks);
   expect(autosave.training.active).toHaveLength(0);
 
-  const slot = page.getByText('slot-1', { exact: true }).locator('xpath=ancestor::div[.//button][1]');
+  const dialog = await openContinue(page, 2);
+  const slot = dialog.getByText('slot-1', { exact: true }).locator('xpath=ancestor::div[.//button][1]');
   await activate(slot.getByRole('button', { name: 'Continue', exact: true }));
   await expectScreen(page, heading(page, 'Studio Floor'), 'Continued Studio');
   await expect(page.getByRole('progressbar', { name: `${starter} training progress` })).toBeVisible();

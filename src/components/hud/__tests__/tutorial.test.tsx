@@ -40,6 +40,7 @@ it('resumes the Host guide and completes it through the actual game controls', a
 
   try {
     await act(async () => root.render(<App />));
+    await click(button('New Career'), true);
     await click(button('Launch label with'), true);
     expect(guide()?.textContent).toContain('Start a drill');
     expect(container.querySelector('.tutorial-host')?.getAttribute('src')).toMatch(/cast\/host\.png$/);

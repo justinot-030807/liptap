@@ -3,14 +3,8 @@ import { lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
-  Coins,
-  Flame,
   Lock,
   MapPin,
-  Mic,
-  Swords,
-  Trophy,
-  Users,
 } from 'lucide-react';
 import { BRACKET_ROUND_LABELS, TOURNAMENTS_BY_ID, VENUES, VENUES_BY_ID } from '@/data';
 import {
@@ -23,7 +17,7 @@ import {
 } from '@/engine';
 import { audioEngine } from '@/audio';
 import { cn, formatPeso } from '@/lib/utils';
-import { McSprite, VenueBackdrop } from '@/sprites';
+import { McSprite, PixelIcon, VenueBackdrop } from '@/sprites';
 import { Button } from '@/components/ui';
 import {
   CORE_STAT_KEYS,
@@ -51,6 +45,9 @@ export interface BattleHubProps {
   className?: string;
 }
 
+const KAIRO_CARD =
+  'rounded border-2 border-[#2a1d15] bg-[#fffdf5] shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_3px_0_#2a1d15]';
+
 const ARCHETYPE_LABELS: Record<Archetype, string> = {
   lyricist: 'Lyricist',
   comedy: 'Comedy',
@@ -62,15 +59,15 @@ const ARCHETYPE_LABELS: Record<Archetype, string> = {
 
 function getDifficultyBadge(playerOvr: number, oppOvr: number) {
   const diff = oppOvr - playerOvr;
-  if (diff >= 15) return { label: 'Boss', cls: 'border-crimson/60 bg-crimson/15 text-crimson' };
-  if (diff >= 5) return { label: 'Tough', cls: 'border-warning/60 bg-warning/15 text-warning' };
-  if (diff <= -8) return { label: 'Underdog', cls: 'border-teal/60 bg-teal/15 text-teal' };
-  return { label: 'Even', cls: 'border-border bg-secondary text-foreground' };
+  if (diff >= 15) return { label: 'Boss', cls: 'border-[#2a1d15] bg-[#a8292b] text-[#fffdf5]' };
+  if (diff >= 5) return { label: 'Tough', cls: 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15]' };
+  if (diff <= -8) return { label: 'Underdog', cls: 'border-[#2a1d15] bg-[#e0f3ec] text-[#0e5a50]' };
+  return { label: 'Even', cls: 'border-[#715235] bg-[#f6efd9] text-[#2a1d15]' };
 }
 
 /**
  * Pre-battle Showcase Matchmaker, Ready Tournament Launcher, and Battle History.
- * Renders `<BattleStage />` seamlessly when a battle is live.
+ * Renders `<BattleStage />` seamlessly at full height when a battle is live.
  */
 export function BattleHub({
   onOpenTournaments,
@@ -135,12 +132,12 @@ export function BattleHub({
 
   if (!state) return null;
 
-  // Render live battle stage automatically if a battle is active
+  // Render live battle stage full-height when a battle is active
   if (state.battles.live) {
     return (
       <ListBoundary fallback={<PixelLoader label="Loading the stage…" />} error="The battle stage could not load.">
         <BattleStage
-          className={className}
+          className={cn('h-full min-h-0', className)}
           onComplete={(result) => setJustFinishedResult(result)}
           onClose={() => setJustFinishedResult(null)}
         />
@@ -152,8 +149,12 @@ export function BattleHub({
   if (replayResult) {
     return (
       <ListBoundary fallback={<PixelLoader label="Loading replay…" />} error="The replay could not load.">
-        <BattleStage key={replayResult.id} className={className} replayResult={replayResult}
-          onClose={() => setReplayId(null)} />
+        <BattleStage
+          key={replayResult.id}
+          className={cn('h-full min-h-0', className)}
+          replayResult={replayResult}
+          onClose={() => setReplayId(null)}
+        />
       </ListBoundary>
     );
   }
@@ -161,15 +162,16 @@ export function BattleHub({
   // Show just-finished battle verdict cleanly if `finishBattle()` cleared `battles.live`
   if (justFinishedResult && state.battles.results[justFinishedResult.id]) {
     return (
-      <div className={cn('space-y-4', className)}>
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gold/50 bg-card px-4 py-3">
-          <h2 className="font-[family-name:var(--font-pixel)] text-base sm:text-lg text-gold">
+      <div className={cn('h-full min-h-0 overflow-y-auto space-y-3.5 pb-4', className)}>
+        <div className={cn(KAIRO_CARD, 'flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-4')}>
+          <h2 className="flex items-center gap-2 font-[family-name:var(--font-pixel)] text-sm font-bold text-[#85450b] sm:text-base">
+            <PixelIcon name="trophy" size={16} />
             OFFICIAL BATTLE SCORECARD
           </h2>
           <button
             type="button"
             onClick={() => setJustFinishedResult(null)}
-            className="rounded border border-gold/50 bg-primary px-4 py-2 font-[family-name:var(--font-game)] text-sm font-semibold text-primary-foreground hover:opacity-90"
+            className="min-h-11 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-3.5 py-1.5 font-game text-sm font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] active:translate-y-[1px]"
           >
             {t('backMatchmaking')}
           </button>
@@ -318,17 +320,17 @@ export function BattleHub({
           : null;
 
   return (
-    <div className={cn('space-y-6', className)}>
+    <div className={cn('space-y-4', className)}>
       {/* Ready Tournament Matches Quick Launch */}
       {readyTournamentMatches.length > 0 && (
         <section
           aria-label="Ready Tournament Matches"
-          className="rounded-md border border-gold/60 bg-gold/10 p-4 space-y-3"
+          className="space-y-2.5 rounded border-2 border-[#2a1d15] bg-[#fff5cf] p-3.5 shadow-[inset_0_2px_0_#ffffff,0_3px_0_#9a6308] sm:p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-gold" />
-              <h2 className="font-[family-name:var(--font-pixel)] text-base text-gold">
+              <PixelIcon name="trophy" size={18} />
+              <h2 className="font-[family-name:var(--font-pixel)] text-sm font-bold text-[#85450b] sm:text-base">
                 TOURNAMENT BOUT READY
               </h2>
             </div>
@@ -336,7 +338,7 @@ export function BattleHub({
               <button
                 type="button"
                 onClick={onOpenTournaments}
-                className="text-xs font-[family-name:var(--font-game)] text-teal underline underline-offset-4 hover:opacity-80"
+                className="font-game text-xs font-bold text-[#0e5a50] underline underline-offset-4 hover:opacity-80"
               >
                 View Full Bracket
               </button>
@@ -354,27 +356,27 @@ export function BattleHub({
               return (
                 <div
                   key={match.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded border-2 border-[#2a1d15] bg-[#fffdf5] p-3 shadow-[0_2px_0_#2a1d15]"
                 >
                   <div className="space-y-1">
-                    <div className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
+                    <div className="font-game text-sm font-bold text-[#2a1d15]">
                       {def?.name ?? instance.defId} —{' '}
-                      <span className="text-gold">
+                      <span className="text-[#85450b]">
                         {BRACKET_ROUND_LABELS[match.round]}
                       </span>
                     </div>
-                    <div className="text-xs text-foreground">
-                      <span className={entA?.isPlayer ? 'text-teal font-semibold' : ''}>
+                    <div className="text-xs text-[#2a1d15]">
+                      <span className={entA?.isPlayer ? 'font-bold text-[#0e5a50]' : 'font-semibold'}>
                         {entA?.displayName ?? 'TBD'}
                       </span>{' '}
-                      <span className="text-muted-foreground">vs</span>{' '}
-                      <span className={entB?.isPlayer ? 'text-teal font-semibold' : 'text-crimson'}>
+                      <span className="text-[#5a452e]">vs</span>{' '}
+                      <span className={entB?.isPlayer ? 'font-bold text-[#0e5a50]' : 'font-bold text-[#992323]'}>
                         {entB?.displayName ?? 'TBD'}
                       </span>
                     </div>
                     {venue && (
-                      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <MapPin className="h-3 w-3" />
+                      <div className="flex items-center gap-1 text-[11px] text-[#5a452e]">
+                        <MapPin className="h-3 w-3 text-[#0e5a50]" />
                         {venue.name} ({venue.city})
                       </div>
                     )}
@@ -383,9 +385,9 @@ export function BattleHub({
                   <button
                     type="button"
                     onClick={() => handleLaunchTournamentMatch(instance.id)}
-                    className="inline-flex items-center gap-1.5 rounded border border-gold/60 bg-primary px-3.5 py-2 font-[family-name:var(--font-game)] text-xs font-semibold text-primary-foreground hover:opacity-90"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#2a1d15] bg-[#ffbe2e] px-3.5 py-2 font-game text-xs font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] active:translate-y-[1px]"
                   >
-                    <Swords className="h-4 w-4" />
+                    <PixelIcon name="battle" size={14} />
                     Battle Now!
                   </button>
                 </div>
@@ -398,30 +400,28 @@ export function BattleHub({
       {/* Showcase Matchmaker */}
       <section
         aria-label={t('showcase')}
-        className="game-case space-y-4 p-3 sm:space-y-5 sm:p-5"
+        className={cn(KAIRO_CARD, 'space-y-4 p-3 sm:space-y-5 sm:p-5')}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#d4bc8c] pb-3">
           <div className="flex flex-wrap items-center gap-x-2">
-            <h1 className="game-page-title">
-              {t('showcase')}
-            </h1>
+            <h1 className="game-page-title">{t('showcase')}</h1>
             <ContextTip topic={t('showcase')}>{t('tipMatchmaking')}</ContextTip>
           </div>
 
           {/* 1v1 / 2v2 Format Toggle */}
-          <div className="inline-flex rounded-md border border-border bg-secondary p-1 gap-1">
+          <div className="inline-flex gap-1 rounded border-2 border-[#2a1d15] bg-[#e9cf92] p-1">
             <button
               type="button"
               aria-pressed={format === '1v1'}
               onClick={() => handleFormatChange('1v1')}
               className={cn(
-                'inline-flex min-h-11 items-center gap-1.5 rounded px-3 py-1.5 font-game text-sm font-semibold transition-colors',
+                'inline-flex min-h-11 items-center gap-1.5 rounded-xs border-2 px-3 py-1.5 font-game text-xs font-bold whitespace-nowrap transition-colors sm:text-sm',
                 format === '1v1'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
+                  ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c]'
+                  : 'border-transparent text-[#3f2d1f] hover:bg-[#fffdf5]/75',
               )}
             >
-              <Mic className="h-3.5 w-3.5" />
+              <PixelIcon name="mic" size={14} />
               1v1 Solo
             </button>
             <button
@@ -435,13 +435,13 @@ export function BattleHub({
                   : '2v2 Dos Por Dos tag battle'
               }
               className={cn(
-                'inline-flex min-h-11 items-center gap-1.5 rounded px-3 py-1.5 font-game text-sm font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed',
+                'inline-flex min-h-11 items-center gap-1.5 rounded-xs border-2 px-3 py-1.5 font-game text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm',
                 format === '2v2'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
+                  ? 'border-[#2a1d15] bg-[#ffbe2e] text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c]'
+                  : 'border-transparent text-[#3f2d1f] hover:bg-[#fffdf5]/75',
               )}
             >
-              <Users className="h-3.5 w-3.5" />
+              <PixelIcon name="crew" size={14} />
               2v2 Dos Por Dos
             </button>
           </div>
@@ -450,53 +450,80 @@ export function BattleHub({
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-md border border-crimson/60 bg-crimson/15 px-3 py-2 text-xs text-crimson"
+            className="flex items-center gap-2 rounded border-2 border-[#2a1d15] bg-[#fde9e9] px-3 py-2 text-xs font-semibold text-[#992323]"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="grid overflow-hidden rounded-md border border-border bg-background md:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="relative isolate flex min-h-32 flex-col justify-end overflow-hidden p-3 sm:min-h-36 sm:p-4">
+        {/* Matchup Banner with High-Contrast Opaque Badges */}
+        <div className="grid overflow-hidden rounded border-2 border-[#2a1d15] bg-[#f6efd9] shadow-[0_3px_0_#2a1d15] md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="relative isolate flex min-h-32 flex-col justify-end gap-2 overflow-hidden p-3 sm:min-h-36 sm:p-4">
             <div className="absolute inset-0 -z-10" aria-hidden="true">
               <VenueBackdrop backdrop={selectedVenue.backdrop} className="h-full w-full" />
-              <div className="absolute inset-0 bg-ink/65" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#1a100a]/88 via-[#1a100a]/50 to-[#1a100a]/25" />
             </div>
-            <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-cream"><MapPin className="h-4 w-4" />{selectedVenue.name}</p>
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 font-game text-xl font-bold">
-              <span className="match-name bg-teal text-cream"><span aria-hidden="true" className="side-shape" data-side="A" />{sideAMcs.map((mc) => mc.stageName).join(' & ') || 'Pick your MC'}</span>
-              <span className="font-pixel text-xs text-cream">VS</span>
-              <span className="match-name bg-crimson text-cream"><span aria-hidden="true" className="side-shape" data-side="B" />{sideBMcs.map((mc) => mc.stageName).join(' & ') || 'Pick an opponent'}</span>
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-xs border-2 border-[#2a1d15] bg-[#fffdf5] px-2 py-0.5 font-game text-xs font-bold text-[#2a1d15] shadow-[2px_2px_0_#2a1d15]">
+                <MapPin className="h-3.5 w-3.5 text-[#0e5a50]" />
+                {selectedVenue.name}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 font-game text-lg font-bold sm:text-xl">
+              <span className="inline-flex items-center rounded-xs border-2 border-[#2a1d15] bg-[#12645a] px-2.5 py-0.5 text-[#fffdf5] shadow-[2px_2px_0_#0f0906]">
+                <span aria-hidden="true" className="side-shape" data-side="A" />
+                {sideAMcs.map((mc) => mc.stageName).join(' & ') || 'Pick your MC'}
+              </span>
+              <span className="rounded-xs border-2 border-[#2a1d15] bg-[#ffbe2e] px-1.5 py-0.5 font-[family-name:var(--font-pixel)] text-[11px] font-bold text-[#2a1d15] shadow-[2px_2px_0_#0f0906]">
+                VS
+              </span>
+              <span className="inline-flex items-center rounded-xs border-2 border-[#2a1d15] bg-[#a8292b] px-2.5 py-0.5 text-[#fffdf5] shadow-[2px_2px_0_#0f0906]">
+                <span aria-hidden="true" className="side-shape" data-side="B" />
+                {sideBMcs.map((mc) => mc.stageName).join(' & ') || 'Pick an opponent'}
+              </span>
             </div>
           </div>
-          <div className="flex flex-col justify-center gap-2 border-t border-border p-3 md:max-w-72 md:border-l md:border-t-0 md:p-4">
-            <p className="text-sm text-muted-foreground">
+          <div className="flex flex-col justify-center gap-2 border-t-2 border-[#2a1d15] bg-[#fffdf5] p-3 md:max-w-72 md:border-l-2 md:border-t-0 md:p-4">
+            <p className="text-xs font-semibold text-[#5a452e] sm:text-sm">
               {selectedVenue.bookingCost ? `${formatPeso(selectedVenue.bookingCost)} booking` : 'Free booking'}
-              {' · '}{formatPeso(selectedVenue.basePurse)} win purse
+              {' · '}
+              <strong className="text-[#85450b]">{formatPeso(selectedVenue.basePurse)}</strong> win purse
             </p>
-            <Button data-guide-target="book" onClick={handleBookAndEnter} disabled={!canBook} aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}>
-              <Swords />{t('book')}
+            <Button
+              data-guide-target="book"
+              className="min-h-11 border-2 border-[#2a1d15] bg-[#ffbe2e] font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d]"
+              onClick={handleBookAndEnter}
+              disabled={!canBook}
+              aria-describedby={bookingHint ? 'showcase-booking-hint' : undefined}
+            >
+              <PixelIcon name="battle" size={16} />
+              {t('book')}
             </Button>
-            {bookingHint && <p id="showcase-booking-hint" className="text-sm text-warning">{bookingHint}</p>}
+            {bookingHint && (
+              <p id="showcase-booking-hint" className="text-xs font-semibold text-[#85400c] sm:text-sm">
+                {bookingHint}
+              </p>
+            )}
           </div>
         </div>
 
         {/* Side A & Side B Pickers */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Side A: Player Roster */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-teal">
-                <span className="side-shape" data-side="A" aria-hidden="true" />{t('sideA')} ({resolvedSideA.length}/{requiredCount})
+              <h3 className="font-game text-sm font-bold text-[#0e5a50]">
+                <span className="side-shape" data-side="A" aria-hidden="true" />
+                {t('sideA')} ({resolvedSideA.length}/{requiredCount})
               </h3>
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span className="text-xs font-semibold tabular-nums text-[#5a452e]">
                 {healthyRosterMcs.length} ready
               </span>
             </div>
 
             {rosterMcs.length === 0 ? (
-              <div className="rounded-md border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
+              <div className="rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-4 text-xs text-[#5a452e]">
                 No MCs on your roster yet. Sign a free agent in the Roster tab first.
               </div>
             ) : (
@@ -510,62 +537,63 @@ export function BattleHub({
                   const lowEnergy = mc.energy < 30;
                   return (
                     <div key={mc.id} className="relative">
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      disabled={unavailable}
-                      onClick={() => toggleSideA(mc.id)}
-                      className={cn(
-                        'flex h-full w-full items-center gap-3 rounded-md border p-2.5 text-left transition-colors focus-visible:outline-2 disabled:opacity-50 disabled:cursor-not-allowed',
-                        selected
-                          ? 'border-teal bg-teal/15'
-                          : 'border-border bg-secondary/40 hover:border-teal/50',
-                      )}
-                    >
-                      <div className="shrink-0 rounded border border-border/80 bg-background/70 p-1">
-                        <McSprite
-                          appearance={mc.appearance}
-                          anim={selected ? 'hype' : 'idle'}
-                          facing="right"
-                          scale={2}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
-                            {mc.stageName}
-                          </span>
-                          {selected && <Check className="h-4 w-4 shrink-0 text-teal" />}
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={unavailable}
+                        onClick={() => toggleSideA(mc.id)}
+                        className={cn(
+                          'flex h-full w-full items-center gap-2.5 rounded border-2 border-[#2a1d15] p-2 text-left transition-colors shadow-[0_2px_0_#2a1d15] focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50',
+                          selected
+                            ? 'bg-[#e0f3ec] ring-2 ring-[#148f82]'
+                            : 'bg-[#f6efd9] hover:bg-[#fff3d1]',
+                        )}
+                      >
+                        <div className="shrink-0 rounded-xs border border-[#2a1d15] bg-[#fffdf5] p-0.5">
+                          <McSprite
+                            appearance={mc.appearance}
+                            anim={selected ? 'hype' : 'idle'}
+                            facing="right"
+                            scale={2}
+                          />
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                          <span className="rounded bg-card px-1.5 py-0.5 text-foreground">
-                            OVR {ovr}
-                          </span>
-                          <span>{ARCHETYPE_LABELS[mc.archetype]}</span>
-                          <span>
-                            {mc.record.wins}W-{mc.record.losses}L
-                          </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate font-game text-sm font-bold text-[#2a1d15]">
+                              {mc.stageName}
+                            </span>
+                            {selected && <Check className="h-4 w-4 shrink-0 text-[#0e5a50]" />}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 text-[11px] tabular-nums text-[#5a452e]">
+                            <span className="rounded-xs border border-[#2a1d15] bg-[#fffdf5] px-1.5 py-0.5 font-bold text-[#2a1d15]">
+                              OVR {ovr}
+                            </span>
+                            <span>{ARCHETYPE_LABELS[mc.archetype]}</span>
+                            <span>
+                              {mc.record.wins}W-{mc.record.losses}L
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
+                            <span className={lowEnergy ? 'text-[#85400c]' : 'text-[#5a452e]'}>
+                              {resting
+                                ? `Resting (${mc.restWeeks}w)`
+                                : training
+                                  ? 'In Training'
+                                  : `NRG ${Math.round(mc.energy)}/${mc.maxEnergy}`}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] tabular-nums">
-                          <span
-                            className={cn(
-                              lowEnergy ? 'text-warning font-medium' : 'text-muted-foreground',
-                            )}
-                          >
-                            {resting
-                              ? `Resting (${mc.restWeeks}w)`
-                              : training
-                                ? 'In Training'
-                                : `NRG ${Math.round(mc.energy)}/${mc.maxEnergy}`}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                    {onSelectMc && (
-                      <button type="button" className="absolute bottom-1 right-1 min-h-11 rounded bg-card px-2 py-1 text-xs text-teal underline underline-offset-2" aria-label={`Open dossier for ${mc.stageName}`} onClick={() => onSelectMc(mc.id)}>
-                        Dossier
                       </button>
-                    )}
+                      {onSelectMc && (
+                        <button
+                          type="button"
+                          className="absolute bottom-1 right-1 min-h-11 rounded bg-[#fffdf5] px-2 py-1 text-xs font-bold text-[#0e5a50] underline underline-offset-2"
+                          aria-label={`Open dossier for ${mc.stageName}`}
+                          onClick={() => onSelectMc(mc.id)}
+                        >
+                          Dossier
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -574,12 +602,13 @@ export function BattleHub({
           </div>
 
           {/* Side B: Opponents */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-crimson">
-                <span className="side-shape" data-side="B" aria-hidden="true" />{t('sideB')} ({resolvedSideB.length}/{requiredCount})
+              <h3 className="font-game text-sm font-bold text-[#992323]">
+                <span className="side-shape" data-side="B" aria-hidden="true" />
+                {t('sideB')} ({resolvedSideB.length}/{requiredCount})
               </h3>
-              <div className="inline-flex rounded border border-border bg-secondary p-0.5 text-[11px]">
+              <div className="inline-flex rounded border-2 border-[#2a1d15] bg-[#e9cf92] p-0.5 text-[11px]">
                 {(['all', 'rival', 'free_agent'] as const).map((tab) => (
                   <button
                     key={tab}
@@ -590,10 +619,10 @@ export function BattleHub({
                       setOpponentLimit(4);
                     }}
                     className={cn(
-                      'min-h-11 rounded px-2 font-game text-sm capitalize md:min-h-8',
+                      'min-h-11 rounded-xs px-2 font-game text-xs font-bold capitalize md:min-h-8',
                       oppFilter === tab
-                        ? 'bg-card text-foreground'
-                        : 'text-muted-foreground hover:text-foreground',
+                        ? 'border border-[#2a1d15] bg-[#fffdf5] text-[#2a1d15]'
+                        : 'text-[#3f2d1f] hover:bg-[#fffdf5]/60',
                     )}
                   >
                     {tab === 'free_agent' ? 'Free Agents' : tab === 'rival' ? 'Rivals' : 'All'}
@@ -603,7 +632,7 @@ export function BattleHub({
             </div>
 
             {visibleOpponents.length === 0 ? (
-              <div className="rounded-md border border-border bg-secondary/40 p-4 text-xs text-muted-foreground">
+              <div className="rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-4 text-xs text-[#5a452e]">
                 No opponents match this filter.
               </div>
             ) : (
@@ -619,13 +648,13 @@ export function BattleHub({
                       aria-pressed={selected}
                       onClick={() => toggleSideB(mc.id)}
                       className={cn(
-                        'flex items-center gap-3 rounded-md border p-2.5 text-left transition-colors focus-visible:outline-2',
+                        'flex items-center gap-2.5 rounded border-2 border-[#2a1d15] p-2 text-left transition-colors shadow-[0_2px_0_#2a1d15] focus-visible:outline-2',
                         selected
-                          ? 'border-crimson bg-crimson/15'
-                          : 'border-border bg-secondary/40 hover:border-crimson/50',
+                          ? 'bg-[#fde9e9] ring-2 ring-[#e0484c]'
+                          : 'bg-[#f6efd9] hover:bg-[#fff3d1]',
                       )}
                     >
-                      <div className="shrink-0 rounded border border-border/80 bg-background/70 p-1">
+                      <div className="shrink-0 rounded-xs border border-[#2a1d15] bg-[#fffdf5] p-0.5">
                         <McSprite
                           appearance={mc.appearance}
                           anim={selected ? 'hype' : 'idle'}
@@ -635,27 +664,27 @@ export function BattleHub({
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
+                          <span className="truncate font-game text-sm font-bold text-[#2a1d15]">
                             {mc.stageName}
                           </span>
                           <span
                             className={cn(
-                              'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium',
+                              'shrink-0 rounded-xs border px-1.5 py-0.5 text-[10px] font-bold',
                               diff.cls,
                             )}
                           >
                             {diff.label}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                          <span className="rounded bg-card px-1.5 py-0.5 text-foreground">
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] tabular-nums text-[#5a452e]">
+                          <span className="rounded-xs border border-[#2a1d15] bg-[#fffdf5] px-1.5 py-0.5 font-bold text-[#2a1d15]">
                             OVR {ovr}
                           </span>
                           <span>{ARCHETYPE_LABELS[mc.archetype]}</span>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                        <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5a452e]">
                           <span className="truncate">{mc.hometown}</span>
-                          <span className="text-gold">{mc.hidden.clout} Clout</span>
+                          <span className="font-bold text-[#85450b]">{mc.hidden.clout} Clout</span>
                         </div>
                       </div>
                     </button>
@@ -664,7 +693,7 @@ export function BattleHub({
                 {visibleOpponents.length > opponentLimit && (
                   <Button
                     variant="outline"
-                    className="sm:col-span-2"
+                    className="min-h-11 border-2 border-[#2a1d15] bg-[#fffdf5] font-bold text-[#2a1d15] sm:col-span-2"
                     onClick={() => setOpponentLimit((limit) => limit + 4)}
                   >
                     Show more opponents
@@ -675,14 +704,15 @@ export function BattleHub({
           </div>
         </div>
 
-        {/* Venue Ladder Selector */}
-        <div className="space-y-2.5">
+        {/* Venue Ladder Selector with Crisp 2:1 Thumbnails */}
+        <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
+            <h3 className="font-game text-sm font-bold text-[#2a1d15]">
               Select Venue
             </h3>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              Label Fame: <strong className="text-gold">{state.studio.labelFame}</strong>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums text-[#5a452e]">
+              <PixelIcon name="fame" size={13} />
+              Label Fame: <strong className="text-[#85450b]">{state.studio.labelFame}</strong>
             </span>
           </div>
 
@@ -702,51 +732,58 @@ export function BattleHub({
                     setSelectedVenueId(venue.id);
                   }}
                   className={cn(
-                    'flex flex-col justify-between rounded-md border p-3 text-left transition-colors focus-visible:outline-2 disabled:opacity-55 disabled:cursor-not-allowed',
+                    'flex flex-col justify-between rounded border-2 border-[#2a1d15] p-2.5 text-left transition-colors shadow-[0_2px_0_#2a1d15] focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-55',
                     selected
-                      ? 'border-gold bg-gold/12'
-                      : 'border-border bg-secondary/40 hover:border-gold/50',
+                      ? 'bg-[#fff5cf] ring-2 ring-[#ffbe2e]'
+                      : 'bg-[#f6efd9] hover:bg-[#fffdf5]',
                   )}
                 >
-                  <img className="venue-preview pixel" src={VENUE_ART[venue.backdrop]} alt="" loading="lazy" />
-                  <div className="space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-[family-name:var(--font-game)] text-sm font-semibold text-foreground">
-                        {venue.name}
-                      </span>
-                      {!unlocked ? (
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <span className="rounded bg-card px-1.5 py-0.5 text-[10px] text-gold tabular-nums">
-                          T{venue.tier}
+                  <div>
+                    <img
+                      className="pixel mb-2 block aspect-2/1 w-full rounded-xs border-2 border-[#2a1d15] object-cover"
+                      src={VENUE_ART[venue.backdrop]}
+                      alt=""
+                      loading="lazy"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-game text-sm font-bold text-[#2a1d15]">
+                          {venue.name}
                         </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {venue.city} • {venue.capacity.toLocaleString()} cap
+                        {!unlocked ? (
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-[#5a452e]" />
+                        ) : (
+                          <span className="rounded-xs border border-[#2a1d15] bg-[#ffbe2e] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#2a1d15]">
+                            T{venue.tier}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#5a452e]">
+                        {venue.city} • {venue.capacity.toLocaleString()} cap
+                      </div>
                     </div>
                   </div>
 
-                  <div className="mt-2.5 border-t border-border/70 pt-2 text-[11px] tabular-nums space-y-1">
+                  <div className="mt-2 space-y-0.5 border-t border-[#d4bc8c] pt-1.5 text-[11px] tabular-nums">
                     {!unlocked ? (
-                      <div className="text-warning font-medium">
+                      <div className="font-semibold text-[#85400c]">
                         Unlocks at {venue.unlockFame} Label Fame
                       </div>
                     ) : (
                       <>
                         <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Purse</span>
-                          <span className="font-semibold text-gold">
+                          <span className="text-[#5a452e]">Purse</span>
+                          <span className="font-bold text-[#85450b]">
                             {formatPeso(venue.basePurse)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Booking</span>
-                          <span className={affordable ? 'text-foreground' : 'text-crimson'}>
+                          <span className="text-[#5a452e]">Booking</span>
+                          <span className={cn('font-semibold', affordable ? 'text-[#2a1d15]' : 'text-[#992323]')}>
                             {venue.bookingCost === 0 ? 'Free' : formatPeso(venue.bookingCost)}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between text-muted-foreground">
+                        <div className="flex items-center justify-between text-[#5a452e]">
                           <span>Hype {venue.hypeMultiplier.toFixed(2)}x</span>
                           <span>+{venue.chokePressure}% choke</span>
                         </div>
@@ -759,61 +796,58 @@ export function BattleHub({
           </div>
         </div>
 
-        {/* Matchup Preview, Tale of the Tape & Book CTA */}
-        <div className="rounded-md border border-border bg-secondary/60 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 font-[family-name:var(--font-game)] text-sm">
-                <span className="text-teal font-semibold">
-                  {sideAMcs.map((m) => m.stageName).join(' & ') || 'Pick Side A'}
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  (OVR {avgAOvr})
-                </span>
-                <span className="font-[family-name:var(--font-pixel)] text-xs text-gold">
-                  VS
-                </span>
-                <span className="text-crimson font-semibold">
-                  {sideBMcs.map((m) => m.stageName).join(' & ') || 'Pick Side B'}
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  (OVR {avgBOvr})
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-gold" />
-                  {selectedVenue.name}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Coins className="h-3.5 w-3.5 text-gold" />
-                  Win Purse: {formatPeso(selectedVenue.basePurse)}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Flame className="h-3.5 w-3.5 text-teal" />
-                  Hype {selectedVenue.hypeMultiplier.toFixed(2)}x
-                </span>
-                {selectedVenue.bookingCost > 0 && (
-                  <span>
-                    Booking Fee:{' '}
-                    <strong
-                      className={
-                        state.finances.cash >= selectedVenue.bookingCost
-                          ? 'text-foreground'
-                          : 'text-crimson'
-                      }
-                    >
-                      {formatPeso(selectedVenue.bookingCost)}
-                    </strong>
-                  </span>
-                )}
-              </div>
+        {/* Tale of the Tape Summary */}
+        <div className="space-y-2.5 rounded border-2 border-[#2a1d15] bg-[#f6efd9] p-3 sm:p-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-game text-sm">
+              <span className="font-bold text-[#0e5a50]">
+                {sideAMcs.map((m) => m.stageName).join(' & ') || 'Pick Side A'}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-[#5a452e]">
+                (OVR {avgAOvr})
+              </span>
+              <span className="font-[family-name:var(--font-pixel)] text-xs font-bold text-[#85450b]">
+                VS
+              </span>
+              <span className="font-bold text-[#992323]">
+                {sideBMcs.map((m) => m.stageName).join(' & ') || 'Pick Side B'}
+              </span>
+              <span className="text-xs font-semibold tabular-nums text-[#5a452e]">
+                (OVR {avgBOvr})
+              </span>
             </div>
-
+            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums text-[#5a452e]">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5 text-[#85450b]" />
+                {selectedVenue.name}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <PixelIcon name="cash" size={13} />
+                Win Purse: {formatPeso(selectedVenue.basePurse)}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <PixelIcon name="flame" size={13} />
+                Hype {selectedVenue.hypeMultiplier.toFixed(2)}x
+              </span>
+              {selectedVenue.bookingCost > 0 && (
+                <span>
+                  Booking Fee:{' '}
+                  <strong
+                    className={
+                      state.finances.cash >= selectedVenue.bookingCost
+                        ? 'text-[#2a1d15]'
+                        : 'text-[#992323]'
+                    }
+                  >
+                    {formatPeso(selectedVenue.bookingCost)}
+                  </strong>
+                </span>
+              )}
+            </div>
           </div>
 
           {sideAMcs.length > 0 && sideBMcs.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5 sm:grid-cols-6 text-[11px] tabular-nums">
+            <div className="grid grid-cols-3 gap-1.5 border-t border-[#d4bc8c] pt-2.5 text-[11px] tabular-nums sm:grid-cols-6">
               {CORE_STAT_KEYS.map((statKey: CoreStatKey) => {
                 const aAvg = Math.round(
                   sideAMcs.reduce(
@@ -830,17 +864,17 @@ export function BattleHub({
                 return (
                   <div
                     key={statKey}
-                    className="rounded border border-border/70 bg-card/70 px-2 py-1 text-center"
+                    className="rounded-xs border border-[#2a1d15] bg-[#fffdf5] px-2 py-1 text-center"
                   >
-                    <div className="uppercase text-[10px] text-muted-foreground">
+                    <div className="text-[10px] font-bold uppercase text-[#5a452e]">
                       {statKey}
                     </div>
-                    <div className="font-[family-name:var(--font-game)] font-semibold">
-                      <span className={aAvg >= bAvg ? 'text-teal' : 'text-foreground'}>
+                    <div className="font-game font-bold">
+                      <span className={aAvg >= bAvg ? 'text-[#0e5a50]' : 'text-[#2a1d15]'}>
                         {aAvg}
                       </span>
-                      <span className="mx-1 text-muted-foreground">/</span>
-                      <span className={bAvg > aAvg ? 'text-crimson' : 'text-foreground'}>
+                      <span className="mx-1 text-[#695338]">/</span>
+                      <span className={bAvg > aAvg ? 'text-[#992323]' : 'text-[#2a1d15]'}>
                         {bAvg}
                       </span>
                     </div>
@@ -853,11 +887,15 @@ export function BattleHub({
       </section>
 
       <ListBoundary error={t('brokenHistory')}>
-        <BattleHistory state={state} onInspect={setInspectResult} onReplay={(id) => {
-          void audioEngine.unlock();
-          setReplayId(id);
-          if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-        }} />
+        <BattleHistory
+          state={state}
+          onInspect={setInspectResult}
+          onReplay={(id) => {
+            void audioEngine.unlock();
+            setReplayId(id);
+            if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+          }}
+        />
       </ListBoundary>
 
       <ScorecardModal

@@ -1,7 +1,8 @@
-import { X, Sparkles, Trophy, Coins, AlertTriangle, TrendingUp, Flame } from 'lucide-react';
-import { EmoteSprite } from '@/sprites';
+import { EmoteSprite } from '@/sprites/EmoteSprite';
+import { PixelIcon, type PixelIconName } from '@/sprites/PixelIcon';
 import type { EmoteKind } from '@/types/media';
 import { cn } from '@/lib/utils';
+import { PixelCloseIcon } from './Modal';
 
 export type ToastTone = 'gold' | 'teal' | 'crimson' | 'success' | 'default';
 
@@ -13,12 +14,12 @@ export interface ToastItem {
   emote?: EmoteKind;
 }
 
-const TONE_STYLES: Record<ToastTone, string> = {
-  gold: 'border-gold/70 bg-popover text-foreground',
-  teal: 'border-teal/70 bg-popover text-foreground',
-  crimson: 'border-crimson/70 bg-popover text-foreground',
-  success: 'border-success/70 bg-popover text-foreground',
-  default: 'border-border bg-popover text-foreground',
+const TONE_ICON_BG: Record<ToastTone, string> = {
+  gold: 'bg-[#ffbe2e]',
+  teal: 'bg-[#148f82]',
+  crimson: 'bg-[#e64545]',
+  success: 'bg-[#3cb858]',
+  default: 'bg-[#38a1db]',
 };
 
 const TONE_TITLE: Record<ToastTone, string> = {
@@ -29,18 +30,19 @@ const TONE_TITLE: Record<ToastTone, string> = {
   default: 'text-foreground',
 };
 
-function ToastIcon({ tone = 'default' }: { tone?: ToastTone }) {
+function iconForTone(tone: ToastTone, title: string): PixelIconName {
+  if (title.includes('₱')) return 'cash';
   switch (tone) {
     case 'gold':
-      return <Trophy className="h-4 w-4 text-gold" />;
+      return 'trophy';
     case 'teal':
-      return <Sparkles className="h-4 w-4 text-teal" />;
+      return 'star';
     case 'crimson':
-      return <AlertTriangle className="h-4 w-4 text-crimson" />;
+      return 'flame';
     case 'success':
-      return <TrendingUp className="h-4 w-4 text-success" />;
+      return 'cash';
     default:
-      return <Flame className="h-4 w-4 text-gold" />;
+      return 'bell';
   }
 }
 
@@ -58,7 +60,7 @@ export function ToastStack({ toasts, onDismiss, className }: ToastStackProps) {
       aria-live="polite"
       aria-label="Game alerts"
       className={cn(
-        'pointer-events-none fixed right-3 top-16 z-40 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-2 sm:right-4 sm:top-20',
+        'pointer-events-none fixed left-2 top-[calc(6.5rem+env(safe-area-inset-top))] z-40 flex w-[calc(100vw-1rem)] max-w-xs flex-col gap-1.5 sm:left-3 sm:max-w-sm md:top-[calc(3.75rem+env(safe-area-inset-top))]',
         className,
       )}
     >
@@ -69,40 +71,37 @@ export function ToastStack({ toasts, onDismiss, className }: ToastStackProps) {
             key={toast.id}
             role="status"
             className={cn(
-              'pointer-events-auto flex items-start gap-2.5 rounded-md border px-3 py-2.5 shadow-lg',
-              'animate-in fade-in slide-in-from-right-4 duration-200',
-              TONE_STYLES[tone],
+              'pointer-events-auto flex items-center gap-2 rounded-[6px] border-2 border-ink bg-popover py-1.5 pl-1.5 pr-1 text-foreground shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_3px_0_var(--ink)]',
+              'animate-in fade-in slide-in-from-left-4 duration-200',
             )}
           >
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-secondary/80">
+            <div className={cn('flex size-8 shrink-0 items-center justify-center rounded-[5px] border-2 border-ink shadow-[inset_0_2px_0_rgba(255,255,255,0.45)]', TONE_ICON_BG[tone])}>
               {toast.emote ? (
                 <EmoteSprite kind={toast.emote} scale={1} />
-              ) : tone === 'gold' && toast.title.includes('₱') ? (
-                <Coins className="h-4 w-4 text-gold" />
               ) : (
-                <ToastIcon tone={tone} />
+                <PixelIcon name={iconForTone(tone, toast.title)} size={16} />
               )}
             </div>
             <div className="min-w-0 flex-1">
               <div
                 className={cn(
-                  'font-[family-name:var(--font-game)] text-sm font-semibold leading-tight',
+                  'truncate font-[family-name:var(--font-game)] text-sm font-bold leading-tight',
                   TONE_TITLE[tone],
                 )}
               >
                 {toast.title}
               </div>
               {toast.subtitle && (
-                <p className="mt-0.5 text-xs text-muted-foreground leading-snug">{toast.subtitle}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs leading-tight text-muted-foreground">{toast.subtitle}</p>
               )}
             </div>
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground"
+              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-[5px] text-ink hover:bg-muted md:size-8"
             >
-              <X className="h-3.5 w-3.5" />
+              <PixelCloseIcon size={10} />
             </button>
           </div>
         );

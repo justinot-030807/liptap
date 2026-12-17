@@ -75,10 +75,13 @@ describe.skipIf(!installedBrowser)('Chromium accessibility and responsive layout
         const language = page.locator('select').first();
         expect(await language.inputValue()).toBe('taglish');
         await language.selectOption('fil');
-        await page.getByRole('heading', { name: 'Paghahanda ng Tatak' }).waitFor();
+        await page.getByRole('button', { name: 'Bagong Karera' }).waitFor();
         await checkWidth(page, 'Title in Tagalog');
         await language.selectOption('en');
         await audit(page, 'Title');
+        await page.getByRole('button', { name: 'New Career' }).click();
+        await page.getByRole('heading', { name: 'Label setup' }).waitFor();
+        await audit(page, 'New Career modal');
         await page.getByRole('button', { name: /Launch label with/ }).click();
         await page.getByRole('heading', { name: 'Studio Floor' }).waitFor();
         await page.locator('.guide-spotlight').waitFor();

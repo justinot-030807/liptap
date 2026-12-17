@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { TIMING_TARGET } from '@/data/battle';
 import type { BattleTimingInput, BattleTimingKind } from '@/types/game';
 import { usePageVisible } from '@/lib/pageActivity';
+import { PixelIcon } from '@/sprites';
 
 interface RhythmWindowProps {
   kind: BattleTimingKind;
@@ -79,27 +80,50 @@ export function RhythmWindow({ kind, beatPhase, beatStartedAt, beatMs, reducedMo
   });
 
   return (
-    <section ref={panel} aria-label={isRebuttal ? 'Rebuttal window' : 'Punchline timing'}
-      className="game-case min-w-0 scroll-mb-24 space-y-2 border-teal p-3 md:scroll-mb-4">
-      <p role="status" className="font-game text-xl font-bold text-teal">
-        {isRebuttal ? 'Rebuttal window' : 'Punchline timing'}
-      </p>
-      <p className="text-sm text-muted-foreground">
-        {reducedMotion ? 'The window stays open. Press Space or tap when ready.'
-          : 'Press Space or tap when the marker reaches the teal zone.'}
-      </p>
+    <section
+      ref={panel}
+      aria-label={isRebuttal ? 'Rebuttal window' : 'Punchline timing'}
+      className="min-w-0 space-y-1.5 rounded border-2 border-[#2a1d15] bg-[#e6f5f0] p-2 shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_2px_0_#2a1d15]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <p role="status" className="inline-flex items-center gap-1.5 font-game text-sm font-bold text-[#0e5a50] sm:text-base">
+          <PixelIcon name={isRebuttal ? 'flame' : 'star'} size={14} />
+          {isRebuttal ? 'Rebuttal window' : 'Punchline timing'}
+        </p>
+        <p className="text-[11px] leading-tight text-[#4a3928] sm:text-xs">
+          {reducedMotion
+            ? 'The window stays open. Press Space or tap when ready.'
+            : 'Press Space or tap when the marker reaches the teal zone.'}
+        </p>
+      </div>
       {!reducedMotion && (
-        <div aria-hidden="true" className="relative h-5 overflow-hidden border-2 border-ink bg-secondary">
-          <span className="absolute inset-y-0 border-x-2 border-ink bg-teal"
-            style={{ left: `${targetStart * 100}%`, width: `${(targetEnd - targetStart) * 100}%` }} />
-          <span ref={marker} className="absolute inset-y-0 left-0 w-1 bg-primary ring-1 ring-ink" />
+        <div
+          aria-hidden="true"
+          className="relative h-4 overflow-hidden rounded-xs border-2 border-[#2a1d15] bg-[#f6efd9] shadow-[inset_0_2px_0_rgba(42,29,21,0.18)]"
+        >
+          <span
+            className="absolute inset-y-0 border-x-2 border-[#2a1d15] bg-[#148f82]"
+            style={{ left: `${targetStart * 100}%`, width: `${(targetEnd - targetStart) * 100}%` }}
+          />
+          <span ref={marker} className="absolute inset-y-0 left-0 w-1.5 -translate-x-1/2 bg-[#ffbe2e] ring-1 ring-[#2a1d15]" />
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11 flex-1 sm:flex-none" onClick={activate} aria-keyshortcuts="Space">
+      <div className="flex items-center gap-1.5">
+        <Button
+          className="min-h-11 flex-1 border-2 border-[#2a1d15] bg-[#ffbe2e] px-3 text-sm font-bold text-[#2a1d15] shadow-[inset_0_2px_0_#ffe499,inset_0_-2px_0_#c9830c,0_2px_0_#2a1d15] hover:bg-[#ffc94d] sm:flex-none"
+          onClick={activate}
+          aria-keyshortcuts="Space"
+        >
+          <PixelIcon name="mic" size={14} />
           {isRebuttal ? 'Flip the angle' : 'Land punchline'}
         </Button>
-        <Button variant="outline" className="min-h-11" onClick={() => onResolve('skip')}>Skip timing</Button>
+        <Button
+          variant="outline"
+          className="min-h-11 border-2 border-[#2a1d15] bg-[#fffdf5] px-2.5 text-xs font-semibold text-[#2a1d15]"
+          onClick={() => onResolve('skip')}
+        >
+          Skip timing
+        </Button>
       </div>
     </section>
   );

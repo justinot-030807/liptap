@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTitleText } from '@/i18n/titleText';
 
@@ -10,12 +9,41 @@ const SIZE_CLASSES = {
   xl: 'max-w-4xl',
 } as const;
 
+export type ModalTone = 'teal' | 'gold' | 'sky' | 'emerald' | 'crimson';
+
+const HEADER_TONES: Record<ModalTone, string> = {
+  teal: 'kairo-header-teal text-cream',
+  gold: 'kairo-header-gold text-ink',
+  sky: 'kairo-header-sky text-cream',
+  emerald: 'kairo-header-emerald text-cream',
+  crimson: 'kairo-header-crimson text-cream',
+};
+
+export function PixelCloseIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+      className="pixelated shrink-0"
+      shapeRendering="crispEdges"
+    >
+      <path
+        fill="#2a1d15"
+        d="M1 1h2v1h1v1h1v1h2V3h1V2h1V1h2v2h-1v1H9v1H8v2h1v1h1v1h1v2H9v-1H8V9H7V8H5v1H4v1H3v1H1V9h1V8h1V7h1V5H3V4H2V3H1V1z"
+      />
+    </svg>
+  );
+}
+
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
   title: string;
   description?: string;
   size?: keyof typeof SIZE_CLASSES | 'full';
+  tone?: ModalTone;
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
@@ -27,6 +55,7 @@ export function Modal({
   title,
   description,
   size = 'md',
+  tone = 'teal',
   children,
   footer,
   className,
@@ -53,12 +82,14 @@ export function Modal({
 
   if (!open) return null;
 
+  const isLightHeader = tone === 'gold';
+
   return (
     <dialog
       ref={dialogRef}
       className={cn(
-        'fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 open:flex open:justify-center backdrop:bg-ink/80',
-        size !== 'full' && 'open:items-end sm:p-4 sm:open:items-center',
+        'fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 open:flex open:justify-center backdrop:bg-ink/60',
+        size !== 'full' && 'p-2 open:items-center sm:p-4',
       )}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -73,37 +104,49 @@ export function Modal({
     >
       <div
         className={cn(
-          'flex w-full flex-col bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground',
+          'flex w-full flex-col overflow-hidden bg-popover text-popover-foreground',
           size === 'full'
-            ? 'h-full'
-            : cn('max-h-[90dvh] rounded-t-lg border-2 border-gold/75 shadow-[3px_4px_0_var(--frame)] sm:rounded-lg sm:pb-0', SIZE_CLASSES[size]),
+            ? 'h-full pb-[env(safe-area-inset-bottom)]'
+            : cn('kairo-window max-h-[90dvh]', SIZE_CLASSES[size]),
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div
+          className={cn(
+            'kairo-header flex items-center justify-between gap-2.5 px-3.5 py-2 sm:px-4 sm:py-2.5',
+            HEADER_TONES[tone],
+          )}
+        >
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="font-game text-xl font-bold leading-tight text-foreground"
+              className="font-game text-lg font-extrabold leading-tight tracking-tight sm:text-xl"
             >
               {title}
             </h2>
-            {description && <p id={descriptionId} className="mt-0.5 text-xs sm:text-sm text-muted-foreground">{description}</p>}
+            {description && (
+              <p
+                id={descriptionId}
+                className={cn('mt-0.5 text-xs leading-snug', isLightHeader ? 'text-ink' : 'text-cream')}
+              >
+                {description}
+              </p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t('closeDialog')}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-secondary/70 text-foreground transition-colors hover:bg-accent cursor-pointer"
+            className="game-key kairo-btn-outline inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-2 border-ink text-ink md:size-9"
           >
-            <X className="h-4 w-4" />
+            <PixelCloseIcon />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="flex-1 overflow-y-auto bg-card px-3.5 py-3.5 sm:px-5 sm:py-4">{children}</div>
 
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-card/60 px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t-2 border-ink/20 bg-muted px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3">
             {footer}
           </div>
         )}

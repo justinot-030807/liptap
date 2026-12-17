@@ -9,5 +9,5 @@ export {
 } from './Card';
 export { Badge, badgeVariants, type BadgeProps } from './Badge';
 export { Progress, type ProgressProps, type ProgressTone } from './Progress';
-export { Modal, type ModalProps } from './Modal';
+export { Modal, type ModalProps, type ModalTone } from './Modal';
 export { ToastStack, type ToastItem, type ToastTone, type ToastStackProps } from './ToastStack';

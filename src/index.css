@@ -2,15 +2,13 @@
 @import './theme.css';
 @import '@fontsource/silkscreen/400.css';
 @import '@fontsource/silkscreen/700.css';
-@import '@fontsource/pixelify-sans/400.css';
-@import '@fontsource/pixelify-sans/600.css';
 @import '@fontsource-variable/atkinson-hyperlegible-next';
 
 @source '../index.html';
 @source './App.tsx';
 @source './components/hud/{TitleScreen,LanguageControl,PwaInstallGuideModal,PwaStatus,StarterPicker}.tsx';
 @source './components/ui/{Badge,Button,Card,Modal,PixelLoader,Progress}.tsx';
-@source './sprites/{McPortrait,McSprite}.tsx';
+@source './sprites/{McPortrait,McSprite,PixelIcon}.tsx';
 
 @layer base {
   * {
@@ -19,20 +17,31 @@
   html,
   body,
   #root {
+    height: 100%;
     min-height: 100%;
   }
+  html,
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    font-variant-ligatures: none;
+    font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0;
+  }
+  body {
+    @apply text-foreground font-sans antialiased;
+    background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bottom) 100%);
     font-variant-numeric: tabular-nums;
-    accent-color: var(--gold);
+    accent-color: var(--teal);
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
   }
-  button, summary, select {
+  button,
+  summary,
+  select {
     touch-action: manipulation;
   }
   @media (max-width: 639px) {
-    input:not([type='range']), select, textarea {
+    input:not([type='range']),
+    select,
+    textarea {
       font-size: 1rem;
     }
   }
@@ -41,8 +50,9 @@
     color: var(--ink);
   }
   :focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 3px solid var(--primary);
     outline-offset: 2px;
+    box-shadow: 0 0 0 1px var(--ink);
   }
   * {
     scrollbar-color: var(--border) transparent;
@@ -67,39 +77,394 @@
 }
 
 /* Keep existing compact pixel labels responsive to the root text setting. */
-.game-shell [class~='text-[9px]'] { font-size: 0.5625rem; }
-.game-shell [class~='text-[10px]'] { font-size: 0.625rem; }
-.game-shell [class~='text-[11px]'] { font-size: 0.6875rem; }
+.font-pixel,
+.font-game {
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'clig' 0, 'dlig' 0;
+}
+.game-shell [class~='text-[9px]'],
+.title-stage [class~='text-[9px]'] { font-size: 0.5625rem; }
+.game-shell [class~='text-[10px]'],
+.title-stage [class~='text-[10px]'] { font-size: 0.625rem; }
+.game-shell [class~='text-[11px]'],
+.title-stage [class~='text-[11px]'] { font-size: 0.6875rem; }
 
 @layer components {
   .game-shell {
-    background-color: var(--background);
-    background-image: radial-gradient(var(--wood-seam) 0.7px, transparent 0.7px);
-    background-size: 12px 12px;
+    background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-top) 14%, var(--sky-bottom) 100%);
+  }
+
+  .game-shell[data-battle='true'] {
+    background: var(--ink);
   }
 
   .enamel-sign {
-    background: var(--enamel);
+    background-color: var(--teal);
     color: var(--cream);
-    border-bottom: 4px solid var(--frame);
+    border-bottom: 2px solid var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 5px 0 var(--teal-bright),
+      inset 0 -3px 0 var(--teal-bevel);
   }
 
-  .game-case {
-    border: 2px solid var(--frame);
-    border-radius: var(--radius);
-    background: var(--card);
-    box-shadow: 0 3px 8px color-mix(in srgb, var(--frame) 20%, transparent);
+  /* Glossy Kairosoft toy-box panel & window primitives */
+  .game-case,
+  .paper-frame {
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    background-color: var(--card);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.85),
+      0 3px 0 var(--ink);
+  }
+
+  .kairo-window {
+    border: 2px solid var(--ink);
+    border-radius: 8px;
+    background-color: var(--card);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.7),
+      0 5px 0 var(--ink);
+  }
+
+  .kairo-header {
+    border-bottom: 2px solid var(--ink);
+  }
+  .kairo-header-teal {
+    background-color: var(--teal);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.42),
+      inset 0 5px 0 var(--teal-bright),
+      inset 0 -3px 0 var(--teal-bevel);
+  }
+  .kairo-header-gold {
+    background-color: var(--primary);
+    color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.7),
+      inset 0 5px 0 var(--primary-bright),
+      inset 0 -3px 0 var(--primary-bevel);
+  }
+  .kairo-header-sky {
+    background-color: var(--sky);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.42),
+      inset 0 5px 0 var(--sky-bright),
+      inset 0 -3px 0 var(--sky-bevel);
+  }
+  .kairo-header-emerald {
+    background-color: var(--emerald);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.42),
+      inset 0 5px 0 var(--emerald-bright),
+      inset 0 -3px 0 var(--emerald-bevel);
+  }
+  .kairo-header-crimson {
+    background-color: var(--crimson);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.4),
+      inset 0 5px 0 var(--crimson-bright),
+      inset 0 -3px 0 var(--crimson-bevel);
+  }
+
+  /* Tactile glossy Kairosoft pixel buttons */
+  .game-key {
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -3px 0 var(--btn-bevel, rgba(42, 29, 21, 0.24)),
+      0 3px 0 var(--ink);
+    transition: transform 90ms ease, filter 120ms ease, background-color 120ms ease;
+  }
+  .game-key:hover:not(:disabled) {
+    filter: brightness(1.04);
+  }
+  .game-key:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow:
+      inset 0 2px 0 rgba(42, 29, 21, 0.2),
+      0 1px 0 var(--ink);
+  }
+
+  .kairo-btn-primary {
+    --btn-bevel: var(--primary-bevel);
+    background-color: var(--primary);
+    color: var(--ink);
+    border-color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.72),
+      inset 0 5px 0 var(--primary-bright),
+      inset 0 -3px 0 var(--primary-bevel),
+      0 3px 0 var(--ink);
+  }
+  .kairo-btn-teal {
+    --btn-bevel: var(--teal-bevel);
+    background-color: var(--teal);
+    color: var(--cream);
+    border-color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 5px 0 var(--teal-bright),
+      inset 0 -3px 0 var(--teal-bevel),
+      0 3px 0 var(--ink);
+  }
+  .kairo-btn-sky {
+    --btn-bevel: var(--sky-bevel);
+    background-color: var(--sky);
+    color: var(--cream);
+    border-color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 5px 0 var(--sky-bright),
+      inset 0 -3px 0 var(--sky-bevel),
+      0 3px 0 var(--ink);
+  }
+  .kairo-btn-emerald {
+    --btn-bevel: var(--emerald-bevel);
+    background-color: var(--emerald);
+    color: var(--cream);
+    border-color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 5px 0 var(--emerald-bright),
+      inset 0 -3px 0 var(--emerald-bevel),
+      0 3px 0 var(--ink);
+  }
+  .kairo-btn-crimson {
+    --btn-bevel: var(--crimson-bevel);
+    background-color: var(--crimson);
+    color: var(--cream);
+    border-color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.42),
+      inset 0 5px 0 var(--crimson-bright),
+      inset 0 -3px 0 var(--crimson-bevel),
+      0 3px 0 var(--ink);
+  }
+  .kairo-btn-secondary {
+    --btn-bevel: #cbb78a;
+    background-color: var(--secondary);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .kairo-btn-outline {
+    --btn-bevel: #d6c7a1;
+    background-color: var(--card);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .kairo-btn-ghost {
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--muted-foreground);
+    box-shadow: none;
+  }
+  .kairo-btn-ghost:hover:not(:disabled) {
+    filter: none;
+    background-color: var(--muted);
+    color: var(--ink);
+  }
+  .kairo-btn-ghost:active:not(:disabled) {
+    transform: none;
+    box-shadow: none;
+  }
+
+  .kairo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    background-color: var(--card);
+    color: var(--ink);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.8),
+      0 2px 0 var(--ink);
+  }
+  .kairo-pill-teal {
+    background-color: var(--teal);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.42),
+      inset 0 4px 0 var(--teal-bright),
+      inset 0 -2px 0 var(--teal-bevel),
+      0 2px 0 var(--ink);
+  }
+
+  .kairo-input {
+    min-height: 2.75rem;
+    width: 100%;
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    background-color: var(--card);
+    color: var(--ink);
+    padding: 0.45rem 0.7rem;
+    box-shadow: inset 0 2px 0 rgba(42, 29, 21, 0.08);
+  }
+  .kairo-input:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 1px;
   }
 
   @media (any-pointer: coarse), (max-width: 767px) {
-    .game-shell :is(button, select, summary) { min-width: 44px; min-height: 44px; }
+    .game-shell :is(button, select, summary),
+    .title-stage :is(button, select, summary) {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
-  .mc-portrait { border: 2px solid var(--ink); box-shadow: 2px 2px var(--frame); object-fit: contain; align-self: center; }
-  .game-case,.paper-frame { border: 2px solid var(--frame); border-radius: 3px; box-shadow: inset 0 2px #fffdf3, 0 3px var(--frame); }
-  .game-key { box-shadow: inset 0 2px #ffffff60, inset 0 -2px #33251b39, 0 2px var(--frame); }
-  .game-key:active { box-shadow: inset 0 2px #33251b30; }
-  .segment-track::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg,transparent 0 7px,#fff9e954 7px 8px); }
-  @media (max-width: 639px) { .game-key { min-height: 44px; } }
-  .starter-preview { display:grid; justify-items:center; gap:4px; flex:0 0 auto; align-self:center; }
-  .starter-preview canvas { max-width:20vw; height:auto !important; }
+
+  .mc-portrait {
+    border: 2px solid var(--ink);
+    border-radius: 4px;
+    box-shadow: 0 2px 0 var(--ink);
+    object-fit: contain;
+    align-self: center;
+  }
+
+  .segment-track::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      90deg,
+      transparent 0 7px,
+      rgba(255, 253, 245, 0.36) 7px 8px
+    );
+  }
+
+  @media (max-width: 639px) {
+    .game-key {
+      min-height: 44px;
+    }
+  }
+
+  .starter-preview {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    align-self: center;
+  }
+  .starter-preview canvas {
+    max-width: 22vw;
+    height: auto !important;
+  }
+
+  /* Full-screen animated Kairosoft Title Screen */
+  .title-stage {
+    background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bottom) 100%);
+  }
+
+  .title-bg-art {
+    transform: scale(1.04);
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }
+
+  .title-scrim-top {
+    background: linear-gradient(180deg, rgba(16, 40, 48, 0.34) 0%, rgba(16, 40, 48, 0.08) 20%, transparent 38%);
+  }
+  .title-scrim-bottom {
+    background: linear-gradient(0deg, rgba(42, 29, 21, 0.56) 0%, rgba(42, 29, 21, 0.2) 22%, transparent 42%);
+  }
+
+  .title-logo {
+    color: #ffcf40;
+    -webkit-text-stroke: 2px var(--ink);
+    paint-order: stroke fill;
+    text-shadow:
+      -3px -3px 0 var(--ink),
+       3px -3px 0 var(--ink),
+      -3px  3px 0 var(--ink),
+       3px  3px 0 var(--ink),
+       0   -3px 0 var(--ink),
+       0    3px 0 var(--ink),
+      -3px  0   0 var(--ink),
+       3px  0   0 var(--ink),
+       0    5px 0 var(--primary-bevel),
+      -2px  5px 0 var(--ink),
+       2px  5px 0 var(--ink),
+       0    8px 0 var(--ink),
+       0   12px 18px rgba(42, 29, 21, 0.35);
+  }
+
+  .title-badge {
+    border: 2px solid var(--ink);
+    border-radius: 6px;
+    background-color: var(--teal);
+    color: var(--cream);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.45),
+      inset 0 4px 0 var(--teal-bright),
+      inset 0 -3px 0 var(--teal-bevel),
+      0 3px 0 var(--ink);
+  }
+
+  /* Crisp stepped pixel clouds drifting across the title sky */
+  .pixel-cloud {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background: rgba(255, 253, 245, 0.88);
+    box-shadow:
+      12px 0 0 rgba(255, 253, 245, 0.88),
+      24px 0 0 rgba(255, 253, 245, 0.88),
+      -12px 12px 0 rgba(255, 253, 245, 0.92),
+      0 12px 0 rgba(255, 253, 245, 0.92),
+      12px 12px 0 rgba(255, 253, 245, 0.92),
+      24px 12px 0 rgba(255, 253, 245, 0.92),
+      36px 12px 0 rgba(255, 253, 245, 0.92),
+      -20px 24px 0 rgba(219, 242, 252, 0.8),
+      -8px 24px 0 rgba(219, 242, 252, 0.8),
+      4px 24px 0 rgba(219, 242, 252, 0.8),
+      16px 24px 0 rgba(219, 242, 252, 0.8),
+      28px 24px 0 rgba(219, 242, 252, 0.8),
+      40px 24px 0 rgba(219, 242, 252, 0.8);
+    pointer-events: none;
+  }
+  .pixel-cloud-a { top: 9%; left: 6%; opacity: 0.72; }
+  .pixel-cloud-b { top: 16%; right: 14%; transform: scale(0.85); opacity: 0.68; }
+  .pixel-cloud-c { top: 6%; left: 58%; transform: scale(0.65); opacity: 0.58; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .title-bg-art {
+      animation: title-breathe 22s ease-in-out infinite alternate;
+    }
+    .title-logo-bob {
+      animation: title-bob 3.2s ease-in-out infinite;
+    }
+    .pixel-cloud-a {
+      animation: cloud-drift-a 38s linear infinite;
+    }
+    .pixel-cloud-b {
+      animation: cloud-drift-b 46s linear infinite;
+    }
+    .pixel-cloud-c {
+      animation: cloud-drift-a 32s linear infinite reverse;
+    }
+  }
+
+  @keyframes title-breathe {
+    0% { transform: scale(1.03) translate3d(0, 0, 0); }
+    50% { transform: scale(1.07) translate3d(-1%, -0.6%, 0); }
+    100% { transform: scale(1.04) translate3d(1%, 0.4%, 0); }
+  }
+  @keyframes title-bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+  }
+  @keyframes cloud-drift-a {
+    0% { transform: translateX(-18vw); }
+    100% { transform: translateX(108vw); }
+  }
+  @keyframes cloud-drift-b {
+    0% { transform: translateX(18vw) scale(0.85); }
+    100% { transform: translateX(-108vw) scale(0.85); }
+  }
 }

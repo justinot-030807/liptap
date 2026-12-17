@@ -1,3 +1,4 @@
+import { DEFAULT_STARTER } from '@/data/defaultStarter';
 import type { StationType, TrophyDef, VenueDef } from '@/types/game';
 import { assetUrl } from './palettes';
 
@@ -224,3 +225,93 @@ export const CAST_ART = {
 } as const;
 
 export type CastArtKey = keyof typeof CAST_ART;
+
+/**
+ * True 2:1 isometric studio station sprites (`public/assets/art/iso/stations/*.png`).
+ * Keys are exhaustively checked against `StationType`.
+ * Anchored to the bottom-center of each station's 2:1 isometric tile footprint
+ * (`2x1`: 96x64, `1x2`: 96x80, `2x2`: 128x96).
+ */
+export const ISO_STATION_ART: Record<StationType, string> = {
+  writing_desk: assetUrl('assets/art/iso/stations/writing_desk.png'),
+  vocal_booth: assetUrl('assets/art/iso/stations/vocal_booth.png'),
+  cypher_corner: assetUrl('assets/art/iso/stations/cypher_corner.png'),
+  heavy_bag: assetUrl('assets/art/iso/stations/heavy_bag.png'),
+  video_lab: assetUrl('assets/art/iso/stations/video_lab.png'),
+  beat_station: assetUrl('assets/art/iso/stations/beat_station.png'),
+};
+
+/**
+ * True 2:1 isometric decorative studio & barangay props (`public/assets/art/iso/props/*.png`).
+ */
+export const ISO_PROP_ART = {
+  plant: assetUrl('assets/art/iso/props/plant.png'),
+  fan: assetUrl('assets/art/iso/props/fan.png'),
+  sofa: assetUrl('assets/art/iso/props/sofa.png'),
+  water_jug: assetUrl('assets/art/iso/props/water_jug.png'),
+  vinyl_rack: assetUrl('assets/art/iso/props/vinyl_rack.png'),
+  corkboard: assetUrl('assets/art/iso/props/corkboard.png'),
+  mini_fridge: assetUrl('assets/art/iso/props/mini_fridge.png'),
+  boxes: assetUrl('assets/art/iso/props/boxes.png'),
+  door: assetUrl('assets/art/iso/props/door.png'),
+  tricycle: assetUrl('assets/art/iso/props/tricycle.png'),
+} as const;
+
+export type IsoPropKey = keyof typeof ISO_PROP_ART;
+
+/**
+ * True 2:1 isometric ground & cutaway wall tiles (`public/assets/art/iso/tiles/*.png`).
+ */
+export const ISO_TILE_ART = {
+  wood_a: assetUrl('assets/art/iso/tiles/wood_a.png'),
+  wood_b: assetUrl('assets/art/iso/tiles/wood_b.png'),
+  grass: assetUrl('assets/art/iso/tiles/grass.png'),
+  sidewalk: assetUrl('assets/art/iso/tiles/sidewalk.png'),
+  road: assetUrl('assets/art/iso/tiles/road.png'),
+  wall_left: assetUrl('assets/art/iso/tiles/wall_left.png'),
+  wall_right: assetUrl('assets/art/iso/tiles/wall_right.png'),
+} as const;
+
+export type IsoTileKey = keyof typeof ISO_TILE_ART;
+
+/**
+ * Crisp 16x16 Kairosoft-style HUD pixel icons (`public/assets/art/icons/*.png`).
+ */
+export const PIXEL_ICON_ART = {
+  cash: assetUrl('assets/art/icons/cash.png'),
+  fame: assetUrl('assets/art/icons/fame.png'),
+  calendar: assetUrl('assets/art/icons/calendar.png'),
+  play: assetUrl('assets/art/icons/play.png'),
+  fast: assetUrl('assets/art/icons/fast.png'),
+  pause: assetUrl('assets/art/icons/pause.png'),
+  studio: assetUrl('assets/art/icons/studio.png'),
+  crew: assetUrl('assets/art/icons/crew.png'),
+  battle: assetUrl('assets/art/icons/battle.png'),
+  trophy: assetUrl('assets/art/icons/trophy.png'),
+  log: assetUrl('assets/art/icons/log.png'),
+  build: assetUrl('assets/art/icons/build.png'),
+  expand: assetUrl('assets/art/icons/expand.png'),
+  staff: assetUrl('assets/art/icons/staff.png'),
+  combos: assetUrl('assets/art/icons/combos.png'),
+  menu: assetUrl('assets/art/icons/menu.png'),
+  settings: assetUrl('assets/art/icons/settings.png'),
+  bell: assetUrl('assets/art/icons/bell.png'),
+  save: assetUrl('assets/art/icons/save.png'),
+  sound_on: assetUrl('assets/art/icons/sound_on.png'),
+  sound_off: assetUrl('assets/art/icons/sound_off.png'),
+  mic: assetUrl('assets/art/icons/mic.png'),
+  flame: assetUrl('assets/art/icons/flame.png'),
+  star: assetUrl('assets/art/icons/star.png'),
+} as const;
+
+export type PixelIconKey = keyof typeof PIXEL_ICON_ART;
+
+/**
+ * Hand-crafted 64x64 pixel-art starter MC portraits (`public/assets/art/portraits/<id>.png`).
+ */
+export const PORTRAIT_ART: Partial<Record<string, string>> = {
+  [DEFAULT_STARTER.id]: assetUrl(`assets/art/portraits/${DEFAULT_STARTER.id}.png`),
+  'mc-tito-barbs': assetUrl('assets/art/portraits/mc-tito-barbs.png'),
+  'mc-pluma-verde': assetUrl('assets/art/portraits/mc-pluma-verde.png'),
+  'mc-kid-bagyo': assetUrl('assets/art/portraits/mc-kid-bagyo.png'),
+};

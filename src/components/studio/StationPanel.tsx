@@ -102,7 +102,7 @@ export function StationPanel({
           {/* Station Header */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded border border-border bg-secondary/60">
+              <div className="flex h-[74px] w-[86px] shrink-0 items-center justify-center rounded-[6px] border-2 border-ink/25 bg-[#f6efd9]">
                 <StationSprite
                   type={selectedStation.type}
                   level={selectedStation.level}
@@ -143,6 +143,7 @@ export function StationPanel({
             <Button
               variant="primary"
               size="xs"
+              className="shrink-0 whitespace-nowrap"
               disabled={isMaxLevel || (upgradeCost !== null && state.finances.cash < upgradeCost)}
               onClick={() => {
                 audioEngine.playSfx('click');
@@ -160,6 +161,7 @@ export function StationPanel({
             <Button
               variant={movingStationId === selectedStation.id ? 'teal' : 'outline'}
               size="xs"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => {
                 audioEngine.playSfx('click');
                 if (movingStationId === selectedStation.id) {
@@ -314,8 +316,8 @@ export function StationPanel({
                           : 'border-border bg-background/50'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-[family-name:var(--font-game)] text-sm font-bold text-foreground">
                               {drill.name}
@@ -338,6 +340,7 @@ export function StationPanel({
                           variant="primary"
                           size="xs"
                           data-guide-target="train"
+                          className="shrink-0 whitespace-nowrap"
                           disabled={disabled}
                           onClick={() => {
                             if (!selectedMc) return;
@@ -428,13 +431,13 @@ export function StationPanel({
             return (
               <div
                 key={def.type}
-                className={`rounded-md border p-3 space-y-2 ${
+                className={`rounded-md border p-2.5 space-y-2 ${
                   isPlacingThis ? 'border-teal bg-secondary/70' : 'border-border bg-background/50'
                 }`}
               >
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded border border-border bg-secondary/60">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="flex h-[64px] w-[76px] shrink-0 items-center justify-center rounded-[6px] border-2 border-ink/25 bg-[#f6efd9]">
                       <StationSprite type={def.type} level={1} scale={2} />
                     </div>
                     <div className="min-w-0">
@@ -455,6 +458,7 @@ export function StationPanel({
                       <Button
                         variant="primary"
                         size="xs"
+                        className="shrink-0 whitespace-nowrap"
                         disabled={locked || cantAfford || atMaxStations}
                         onClick={() => {
                           audioEngine.playSfx('click');
@@ -472,6 +476,7 @@ export function StationPanel({
                       <Button
                         variant={isPlacingThis ? 'teal' : 'primary'}
                         size="xs"
+                        className="shrink-0 whitespace-nowrap"
                         disabled={locked || cantAfford || atMaxStations || !autoSpot}
                         onClick={() => {
                           audioEngine.playSfx('click');
