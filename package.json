@@ -22,7 +22,6 @@
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/share": "^8.0.3",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
-    "@fontsource/pixelify-sans": "^5.3.0",
     "@fontsource/silkscreen": "^5.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

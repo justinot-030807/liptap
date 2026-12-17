@@ -148,10 +148,29 @@ export function CareerLogView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex min-w-0 flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <Button
+            variant={subTab === 'overview' ? 'primary' : 'outline'}
+            size="xs"
+            className="shrink-0 whitespace-nowrap md:min-h-11"
+            aria-pressed={subTab === 'overview'}
+            onClick={() => setSubTab('overview')}
+          >
+            <Trophy />
+            Career &amp; Trophies
+          </Button>
+          <Button
+            variant={subTab === 'fliptop' ? 'primary' : 'outline'}
+            size="xs"
+            className="shrink-0 whitespace-nowrap md:min-h-11"
+            aria-pressed={subTab === 'fliptop'}
+            onClick={() => setSubTab('fliptop')}
+          >
+            <PixelIcon name="mic" size={16} />
+            FlipTop
+          </Button>
           {(
             [
-              { id: 'overview', label: 'Career & Trophies', icon: Trophy },
               { id: 'achievements', label: `Achievements (${Object.keys(state.career.achievements).length}/${ACHIEVEMENTS.length})`, icon: Award },
               { id: 'hall', label: 'Hall of Fame', icon: Landmark },
               { id: 'ledger', label: 'Peso Ledger', icon: Coins },
@@ -164,7 +183,7 @@ export function CareerLogView() {
               key={id}
               variant={subTab === id ? 'primary' : 'outline'}
               size="xs"
-              className="md:min-h-11"
+              className="shrink-0 whitespace-nowrap md:min-h-11"
               aria-pressed={subTab === id}
               onClick={() => setSubTab(id)}
             >
@@ -172,16 +191,6 @@ export function CareerLogView() {
               {label}
             </Button>
           ))}
-          <Button
-            variant={subTab === 'fliptop' ? 'primary' : 'outline'}
-            size="xs"
-            className="md:min-h-11"
-            aria-pressed={subTab === 'fliptop'}
-            onClick={() => setSubTab('fliptop')}
-          >
-            <PixelIcon name="mic" size={16} />
-            FlipTop
-          </Button>
         </div>
       </div>
 

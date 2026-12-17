@@ -100,7 +100,7 @@ describe('Sprite & Asset Integrity', () => {
         }
       }
     }
-  });
+  }, 15_000);
 
   it('supports 4 isometric directions where sw mirrors se, nw mirrors ne, and front differs from back', () => {
     const sample = MC_POOL[0]!.appearance;

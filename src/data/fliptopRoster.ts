@@ -545,6 +545,11 @@ const ICONIC_APPEARANCES: Record<string, Partial<Appearance>> = {
   'mc-ft-kjah': { skin: 'kayumanggi', hair: 'buzz', cap: 'fitted', capColor: '#14101f', top: 'flannel', topColor: '#2c2442', accessory: 'notebook', palette: 'monochrome' },
   'mc-ft-dhictah': { skin: 'kayumanggi_light', hair: 'fade', cap: 'snapback', capColor: '#14101f', top: 'windbreaker', topColor: '#2c2442', palette: 'monochrome' },
   'mc-ft-bender': { skin: 'mestizo', hair: 'buzz', cap: 'beanie', capColor: '#1f1930', top: 'hoodie', topColor: '#2c2442', mic: 'vintage', palette: 'monochrome' },
+  'mc-ft-aubrey': { skin: 'kayumanggi_light', hair: 'long_tied', cap: 'none', top: 'oversized_tee', topColor: '#f6ecd8', shades: 'none', accessory: 'earring', body: 'slim', palette: 'crimson_gold' },
+  'mc-ft-hearty': { skin: 'morena', hair: 'long_tied', cap: 'headband', capColor: '#e8384f', top: 'hoodie', topColor: '#1f1930', shades: 'none', accessory: 'earring', body: 'slim', palette: 'tondo_rust' },
+  'mc-ft-lil-sisa': { skin: 'kayumanggi_light', hair: 'long_tied', cap: 'none', top: 'bomber', topColor: '#2a6f68', shades: 'none', accessory: 'earring', body: 'slim', palette: 'manila_bay' },
+  'mc-ft-luxuria': { skin: 'tan', hair: 'long_tied', cap: 'none', top: 'windbreaker', topColor: '#b81d33', shades: 'none', accessory: 'chain', body: 'slim', palette: 'crimson_gold' },
+  'mc-ft-marichu': { skin: 'kayumanggi', hair: 'long_tied', cap: 'none', top: 'oversized_tee', topColor: '#f2b632', shades: 'none', accessory: 'earring', body: 'slim', palette: 'mango' },
 };
 
 const ICONIC_TRAITS: Record<string, readonly TraitId[]> = {

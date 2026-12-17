@@ -1423,8 +1423,13 @@ export function BattleStage({
                       </span>
                       <div className="flex shrink-0 items-center gap-0.5">
                         {fitsBeat && (
-                          <span className="rounded-xs border border-[#2a1d15] bg-[#12645a] px-1 py-0.5 font-game text-[10px] font-bold leading-none whitespace-nowrap text-[#fffdf5] sm:px-1.5">
-                            {t('beatFit')}
+                          <span
+                            title={t('beatFit')}
+                            className="inline-flex items-center gap-0.5 rounded-xs border border-[#2a1d15] bg-[#12645a] px-1 py-0.5 font-game text-[10px] font-bold leading-none whitespace-nowrap text-[#fffdf5] sm:px-1.5"
+                          >
+                            <PixelIcon name="flame" size={10} />
+                            <span className="hidden sm:inline">{t('beatFit')}</span>
+                            <span className="sr-only sm:hidden">{t('beatFit')}</span>
                           </span>
                         )}
                         {favoredBySide && !fitsBeat && (
